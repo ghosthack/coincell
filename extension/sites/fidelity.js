@@ -190,7 +190,8 @@ export default {
       if (a.acctType === 'External') { if (a.acctNum) drop.push(a.acctNum); continue; }
       if (!a.acctNum || typeof value !== 'number') continue;
       accounts.set(a.acctNum, { id: a.acctNum, name: a.preferenceDetail?.name || a.acctSubTypeDesc || a.acctType || 'Fidelity account', mask: a.acctNum.slice(-4), balance: value, transactions: [],
-        type: a.acctTypesIndDetail?.isRetirement || a.workplacePlanDetail?.planName || RETIREMENT.test(`${a.preferenceDetail?.name} ${a.acctSubTypeDesc} ${a.acctType}`) ? 'retirement' : 'investment' });
+        // A workplace "defined contributions" plan is a 401(k) or its like, whatever the employer has named it.
+        type: a.acctTypesIndDetail?.isRetirement || a.workplacePlanDetail?.planName || (a.acctType === 'WPS' && /defined contribution/i.test(a.acctSubType ?? '')) || RETIREMENT.test(`${a.preferenceDetail?.name} ${a.acctSubTypeDesc} ${a.acctType}`) ? 'retirement' : 'investment' });
     }
     const seen = new Set();
     let skipped = 0;
