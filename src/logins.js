@@ -45,11 +45,13 @@ export const storeName = store === keychain ? 'the macOS Keychain' : DEMO ? 'the
  *  leave it undefined to keep the one already saved. With no username and password, only the key changes. */
 export function saveLogin(site, username, password, setupKey) {
   if (!okId(site)) throw new Error('Unknown institution');
+  // With a login already saved, whatever is left empty stays as it was: the password can be changed
+  // without retyping the username, and the other way round.
   const had = store.get(site);
-  if (!username && !password && had && setupKey) return store.set(site, { ...had, totp: parseSetupKey(setupKey), savedAt: new Date().toISOString() });
-  if (!username || !password) throw new Error('Both a username and a password are needed');
+  const user = username || had?.username, pass = password || had?.password;
+  if (!user || !pass) throw new Error('Both a username and a password are needed');
   const key = setupKey ? parseSetupKey(setupKey) : had?.totp;
-  store.set(site, { username: String(username), password: String(password), ...(key ? { totp: key } : {}), savedAt: new Date().toISOString() });
+  store.set(site, { username: String(user), password: String(pass), ...(key ? { totp: key } : {}), savedAt: new Date().toISOString() });
 }
 /** The current authenticator code for a site whose setup key is saved, or null. A code about to run out is held back. */
 export function authenticatorCode(site) {

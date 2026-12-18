@@ -147,6 +147,16 @@ try {
     console.log('wrong login ->', one(st, 'harborline').progress.message);
     if (!expected.test(one(st, 'harborline').progress.message)) fail('a refused login should be reported, and not tried a second time');
   }
+  // Changing only the password keeps the saved username, and the other way round.
+  const peek = async () => (await fetch('http://localhost:4690/ext/login?site=lakeshore', { headers: { 'x-coincell': '1' } })).json();
+  await dash('/api/logins', { site: 'lakeshore', password: 'changed-password' });
+  let saved = await peek();
+  if (saved.username !== 'demo' || saved.password !== 'changed-password') fail('changing only the password should keep the saved username');
+  await dash('/api/logins', { site: 'lakeshore', username: 'renamed' });
+  saved = await peek();
+  if (saved.username !== 'renamed' || saved.password !== 'changed-password') fail('changing only the username should keep the saved password');
+  if ((await dash('/api/logins', { site: 'kestrel', remove: true })).ok && (await dash('/api/logins', { site: 'kestrel', password: 'only-a-password' })).ok) fail('a first login needs both a username and a password');
+  else console.log('partial save -> an empty field keeps what was saved; a first login still needs both');
   // The password leaves coincell only for the extension: not in the status, and not without the header pages cannot send.
   const statusText = JSON.stringify(await dash('/api/status'));
   if (Object.values(passwords).some((pw) => statusText.includes(pw)) || statusText.includes('not-the-password') || /JBSWY3DP/i.test(statusText)) fail('the status must never contain a password or a setup key');
