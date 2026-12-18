@@ -275,7 +275,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       body: JSON.stringify({ host: `${site.id}.signin`, entry: { kind: 'signin', at: new Date().toISOString(), version: chrome.runtime.getManifest().version, has, outline } }) }).catch(() => {});
   };
   const acted = new Set();
-  let since = Date.now(), quiet = 0, calm = 0, shown = false, patience = 20;   // patience: how many looks (0.7 s apart) a page with nothing to fill in is given
+  let since = Date.now(), quiet = 0, calm = 0, shown = false, wentHome = false, patience = 20;   // patience: how many looks (0.7 s apart) a page with nothing to fill in is given
   for (const end = Date.now() + 9 * 60_000; Date.now() < end;) {
     const now = await chrome.tabs.get(tab.id);
     // Normally the address says when you are in. For a site whose address says so even on its sign-in
@@ -293,6 +293,8 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
     if (has === 'blocked') return { ok: false, message: 'Chrome has not been told this extension may fill in this site. Press "Allow sign-in help" in the extension\'s popup.' };
     if (has === 'none' || has === 'elsewhere') {   // still loading, on its way somewhere, or a page with nothing to fill in
       if (has === 'none' && now.status === 'complete') calm++;
+      // Signed in, but put on some other page of the site (an offer, a notice): go to the page the data is read from, once.
+      if (!wentHome && acted.size && quiet === 8 && site.home && now.status === 'complete' && !whateverTheAddress) { wentHome = true; await note(`${has} (going to the site's home page)`); await chrome.tabs.update(tab.id, { url: site.home }).catch(() => {}); await sleep(2500); continue; }
       if (quiet === 12 && now.status === 'complete') await note(`${has} (nothing to fill in)`);
       if (whateverTheAddress && !acted.size && quiet > 14) return { ok: false };   // nothing here to sign in to: the read failed for another reason
       if (++quiet > patience) return { ok: false, message: has === 'elsewhere' ? `Its sign-in page is at ${new URL(now.url).hostname}${new URL(now.url).pathname.slice(0, 60)}, which coincell does not fill in. Log in yourself; it will be read as soon as you are in.` : UNKNOWN };
