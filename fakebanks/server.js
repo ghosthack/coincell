@@ -1,6 +1,7 @@
 // Four fake institutions on four ports, each built differently on purpose so
 // the scrapers have to cope with different login flows and data formats.
-//   4701 Harborline Bank   server-rendered pages, password + emailed code, paged tables
+//   4701 Harborline Bank   server-rendered pages, password + emailed code, then a promotional page
+//                          in the way of the accounts, paged tables
 //   4702 Kestrel Card      single-page app over a JSON API, "Load more" paging; a login form that only
 //                          notices a password that was edited, as some carelessly built sites do;
 //                          then a code from an authenticator app
@@ -109,7 +110,11 @@ createSite({ port: 4701, name: 'Harborline Bank', color: '#0b4f6c', handler: (c)
     if (!session) return c.redirect('/login');
     if (method !== 'POST') return verify();
     if (form.code !== session.code) return verify('That code is not right. Try again.');
-    session.stage = 'ok'; return c.redirect('/accounts');
+    session.stage = 'ok'; return c.redirect('/offer');   // straight after signing in: a promotion, not the accounts
+  }
+  if (path === '/offer' && session?.stage === 'ok') {
+    return c.html(`<div class="box"><h2>Big goals. Steady progress.</h2><p>Set up recurring transfers to a Harborline savings account.</p>
+      <a class="btn" id="offer-yes" href="/offer">Set up recurring transfers</a></div>`);
   }
   if (session?.stage !== 'ok') return c.redirect('/login');
   const accts = { chk: world.accounts.chk, sav: world.accounts.sav };

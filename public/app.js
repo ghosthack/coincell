@@ -371,6 +371,7 @@ $('logins').addEventListener('click', (e) => { if (e.target.dataset.login) askLo
 let latest = null, loginFor = null;
 const DEFAULT = '_default';   // the row for the default inbox, which has no login of its own
 function askLogin(id) {
+  hideAll();
   loginFor = id;
   $('login-fields').hidden = id === DEFAULT;
   $('login-error').hidden = true;
@@ -392,6 +393,15 @@ function askLogin(id) {
   $('login-remove').hidden = !inst.loginSavedAt;
   $('login-dialog').showModal();
 }
+// Show or hide what was typed in a hidden field. Every field goes back to hidden when the form opens or closes.
+const hideAll = () => { for (const b of document.querySelectorAll('[data-reveal]')) { $(b.dataset.reveal).type = 'password'; b.textContent = 'Show'; b.setAttribute('aria-pressed', 'false'); } };
+$('login-dialog').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-reveal]');
+  if (!b) return;
+  const field = $(b.dataset.reveal), show = field.type === 'password';
+  field.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', String(show));
+});
+$('login-dialog').addEventListener('close', hideAll);
 async function sendLogin(body) {
   try { if (loginFor === DEFAULT) await post('/api/settings', { codesInbox: body.inbox }); else await post('/api/logins', { site: loginFor, ...body }); $('login-pass').value = ''; $('login-totp').value = ''; $('login-dialog').close(); showStanding(await api('/api/status')); }
   catch (e) { $('login-error').textContent = e.message; $('login-error').hidden = false; }

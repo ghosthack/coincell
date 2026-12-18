@@ -24,6 +24,7 @@ export default {
       await page.fill('#code', (await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/security code is (\d{6})/)[1]);   // the newest mail in the demo inbox
       await page.click('#verify');
     }
+    if (page.url().endsWith('/offer')) await page.goto(`${URL}/accounts`);   // the site shows a promotion first: go past it
     await page.waitForSelector('.acct');
     const found = await page.locator('.acct').evaluateAll((els) => els.map((e) => ({
       id: e.dataset.acct, name: e.querySelector('h3').innerText,
