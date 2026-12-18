@@ -31,7 +31,7 @@ export const SITES = [
     signIn: /^https:\/\/(digital|login)\.fidelity\.com\//, code: sender('fidelity.com') },
   { id: 'chase', name: 'Chase', match: /^https:\/\/secure\.chase\.com\//, capture: chase, target: 'real',
     home: 'https://secure.chase.com/web/auth/dashboard#/dashboard/overview', loggedIn: /^https:\/\/secure\.chase\.com\/web\/auth\/dashboard#\/dashboard\//,
-    signIn: /^https:\/\/secure\.chase\.com\/web\/auth\//, code: sender('chase.com'), skipChoice: 'more' },
+    signIn: /^https:\/\/secure\.chase\.com\/web\/auth\//, code: sender('chase.com') },
   { id: 'ally', name: 'Ally Bank', match: /^https:\/\/secure\.ally\.com\//, capture: ally, target: 'real',
     home: 'https://secure.ally.com/dashboard', loggedIn: /^https:\/\/secure\.ally\.com\/dashboard/, ownTab: true,
     signIn: /^https:\/\/secure\.ally\.com\//, code: sender('ally.com') },

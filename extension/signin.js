@@ -45,7 +45,7 @@ function onPage(step, data) {
       path: location.pathname.replace(/\d/g, '9').slice(0, 80), frames: document.querySelectorAll('iframe').length,
       headings: Q('h1, h2, h3, legend, [role=heading]').filter(shown2).slice(0, 8).map((h) => mask(h.textContent)),
       fields: Q('input, select, textarea').filter((i) => i.type !== 'hidden').slice(0, 20).map((i) => ({ type: i.type, name: mask(i.name), id: mask(i.id), autocomplete: i.autocomplete || undefined,
-        label: mask(i.labels?.[0]?.textContent || i.getAttribute('aria-label') || i.placeholder), shown: shown(i), filled: ['radio', 'checkbox', 'button', 'submit'].includes(i.type) ? undefined : Boolean(i.value), within: i.type === 'radio' ? tagOf(i) : undefined, checked: i.type === 'radio' || i.type === 'checkbox' ? i.checked : undefined })),
+        label: mask(i.labels?.[0]?.textContent || i.getAttribute('aria-label') || i.placeholder), shown: shown(i), options: i.options ? [...i.options].slice(0, 8).map((o) => mask(o.textContent)) : undefined, filled: ['radio', 'checkbox', 'button', 'submit'].includes(i.type) ? undefined : Boolean(i.value), within: i.type === 'radio' ? tagOf(i) : undefined, checked: i.type === 'radio' || i.type === 'checkbox' ? i.checked : undefined })),
       buttons: buttons(document).slice(0, 15).map((b) => mask(label(b))),
       nextButton: (() => { const b = Q('button, [role=button]').find((x) => /^next/i.test(label(x))); return b ? `${tagOf(b)} disabled=${b.disabled} aria-disabled=${b.getAttribute('aria-disabled')} type=${b.type}` : null; })(),
       alerts: Q('[role=alert], .error, [aria-live=assertive]').filter(shown2).map((e) => mask(e.textContent)).filter(Boolean).slice(0, 4),
@@ -79,11 +79,17 @@ function onPage(step, data) {
   // After a choice, some pages show a drop-down asking where to send the code. Prefer email, then a text.
   // One call opens the drop-down if it is closed, the next picks from it.
   if (step === 'contact') {
-    const native = Q('select').filter(shown).find((sel) => [...sel.options].some((o) => /e-?mail|text/i.test(o.textContent)));
-    if (native) {
+    // A standard drop-down, shown or hidden: a styled list is often a face put over a real one that
+    // holds the value, so the real one is set and the page is told.
+    const native = Q('select').find((sel) => [...sel.options].some((o) => /e-?mail|text/i.test(o.textContent)));
+    if (native && !data.keys) {
       const opt = [...native.options].find((o) => /e-?mail/i.test(o.textContent)) ?? [...native.options].find((o) => /text/i.test(o.textContent));
-      native.value = opt.value; native.dispatchEvent(new Event('change', { bubbles: true }));
-      return { picked: /e-?mail/i.test(opt.textContent) ? 'email' : 'text' };
+      if (native.value !== opt.value || !native.dataset.coincellSet) {
+        native.value = opt.value; opt.selected = true; native.dataset.coincellSet = '1';
+        for (const type of ['input', 'change']) native.dispatchEvent(new Event(type, { bubbles: true }));
+        return { pressed: `a ${shown(native) ? 'visible' : 'hidden'} standard drop-down of ${native.options.length}` };
+      }
+      return { picked: /e-?mail/i.test(opt.textContent) ? 'email' : 'text', within: 'standard drop-down' };
     }
     // The entries of a home-made drop-down can be any kind of element, so they are found by what they
     // say: the innermost visible element whose text starts with "Email" (else "Text").
