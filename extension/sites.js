@@ -22,7 +22,7 @@ export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:
 //   signIn:   the addresses of the site's own sign-in pages; a saved login is filled in nowhere else
 //   code:     who the site's emailed codes come from, so only that mail is looked at
 //   allow:    other addresses of the site Chrome must be told the extension may use
-//   yourChoice: when the site asks how to verify a new device, leave the choosing to you (its list does not take a program's pick)
+//   skipChoice: a way of verifying a new device not to pick ('more' = "another way", where the list that follows does not take a program's pick)
 //   keyed:    enter the login one key at a time, for a site whose form does not take a value set in one go
 const sender = (domain) => ({ from: new RegExp(`@([a-z0-9-]+\\.)*${domain.replace(/\./g, '\\.')}$`, 'i') });
 export const SITES = [
@@ -31,7 +31,7 @@ export const SITES = [
     signIn: /^https:\/\/(digital|login)\.fidelity\.com\//, code: sender('fidelity.com') },
   { id: 'chase', name: 'Chase', match: /^https:\/\/secure\.chase\.com\//, capture: chase, target: 'real',
     home: 'https://secure.chase.com/web/auth/dashboard#/dashboard/overview', loggedIn: /^https:\/\/secure\.chase\.com\/web\/auth\/dashboard#\/dashboard\//,
-    signIn: /^https:\/\/secure\.chase\.com\/web\/auth\//, code: sender('chase.com'), yourChoice: true },
+    signIn: /^https:\/\/secure\.chase\.com\/web\/auth\//, code: sender('chase.com'), skipChoice: 'more' },
   { id: 'ally', name: 'Ally Bank', match: /^https:\/\/secure\.ally\.com\//, capture: ally, target: 'real',
     home: 'https://secure.ally.com/dashboard', loggedIn: /^https:\/\/secure\.ally\.com\/dashboard/, ownTab: true,
     signIn: /^https:\/\/secure\.ally\.com\//, code: sender('ally.com') },
