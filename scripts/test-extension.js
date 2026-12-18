@@ -156,6 +156,17 @@ try {
     console.log('wrong login ->', one(st, 'harborline').progress.message);
     if (!expected.test(one(st, 'harborline').progress.message)) fail('a refused login should be reported, and not tried a second time');
   }
+  // A code entered on the site itself, as a person at the screen might, instead of on the dashboard:
+  // coincell must notice the page has moved on, stop waiting, and read the site.
+  await tabs[4704].goto('http://localhost:4704/logout');
+  await dash('/api/refresh', { bank: 'meridian' });
+  st = await until('Meridian to ask for its code again', (s) => one(s, 'meridian').progress?.state === 'needs-code', 120_000);
+  const onSite = context.pages().find((pg) => /localhost:4704\/login\/code/.test(pg.url()));
+  await onSite.fill('#code', await onSite.locator('#demo-code').innerText()); await onSite.click('#verify');
+  st = await until('Meridian to be read after the code was entered on the site', (s) => !s.active && ['done', 'needs-login', 'failed'].includes(one(s, 'meridian').progress?.state), 60_000);
+  console.log('code on site -> meridian', one(st, 'meridian').progress.state);
+  if (one(st, 'meridian').progress.state !== 'done') fail(`a code entered on the site itself should let coincell carry on: ${one(st, 'meridian').progress.message}`);
+
   // Changing only the password keeps the saved username, and the other way round.
   const peek = async () => (await fetch('http://localhost:4690/ext/login?site=lakeshore', { headers: { 'x-coincell': '1' } })).json();
   await dash('/api/logins', { site: 'lakeshore', password: 'changed-password' });
