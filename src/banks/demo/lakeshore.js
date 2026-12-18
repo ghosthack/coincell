@@ -26,6 +26,9 @@ export default {
       await page.click('#continue');
     }
     await page.waitForSelector('#loan-summary');
+    await page.click('#accountDetails');   // the rate and the payments are on the servicer's second site
+    await page.waitForURL(/localhost:4707\/servicing\/.+\/dashboard/);
+    await page.waitForSelector('#payments');
     const field = (name) => page.locator(`[data-field="${name}"]`).innerText();
     const number = await field('loan-number');
     const balance = -parseMoney(await field('principal-balance'));

@@ -151,6 +151,27 @@ async function sendSite(tab) {
   return result;
 }
 
+// Some institutions keep the rest of the data on a second site, reached by a button on the first
+// (`follow` in sites.js). After the first site is read, that button is pressed, as you would press
+// it, and the site it leads to is read as well.
+async function sendAndFollow(tab) {
+  const first = await sendSite(tab), site = siteFor(tab.url);
+  if (!first.ok || !site?.follow) return first;
+  const others = SITES.filter((s) => s.id === site.id && s.target === site.target && s !== site && s.loggedIn);
+  const before = new Set((await chrome.tabs.query({})).map((t) => t.id));
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (selector) => document.querySelector(selector)?.click(), args: [site.follow.press] }).catch(() => {});
+  let there = null;   // it may open in the same tab or in a new one
+  for (const end = Date.now() + 30_000; Date.now() < end && !there; await sleep(500)) there = (await chrome.tabs.query({})).find((t) => (t.id === tab.id || !before.has(t.id)) && others.some((s) => s.loggedIn.test(t.url ?? '')));
+  const short = (why) => ({ ...first, warnings: [...(first.warnings ?? []), `Only the summary was read: ${why}`] });
+  if (!there) return short(`pressing "${site.follow.label}" did not lead to the institution's second site.`);
+  there = await settled(there.id);
+  await chrome.tabs.update(there.id, { active: true }).catch(() => {});
+  const second = await sendSite(there);
+  if (there.id !== tab.id) await chrome.tabs.remove(there.id).catch(() => {});
+  if (!second.ok) return short(`the second site could not be read (${second.message})`);
+  return { ...second, name: first.name, message: `${first.message}; then from "${site.follow.label}": ${second.message}`, warnings: [...(first.warnings ?? []), ...(second.warnings ?? [])] };
+}
+
 // ---- recording: learn how an unknown site is built, without keeping any of its values ----
 const scriptIds = (origin) => { const key = origin.replace(/[^a-z0-9]/gi, '_'); return [`rec_main_${key}`, `rec_relay_${key}`]; };
 async function setRecording(tab, on) {
@@ -222,12 +243,12 @@ async function refreshOne(site) {
       tab = await settled(tab.id);
     }
     await say(site, 'working', 'Reading');
-    let r = await sendSite(tab);
+    let r = await sendAndFollow(tab);
     // Some sites keep their logged-in address while showing a sign-in form. So a read that comes back
     // empty is followed by one try at signing in on that very page, and then a second read.
     if (!r.ok && site.signIn && /not logged in|did not (load|send)/i.test(r.message)) {
       const signed = await signIn(site, tab, (message, state = 'working') => say(site, state, message), { whateverTheAddress: true });
-      if (signed.ok) { tab = await settled(tab.id); await say(site, 'working', 'Reading'); r = await sendSite(tab); }
+      if (signed.ok) { tab = await settled(tab.id); await say(site, 'working', 'Reading'); r = await sendAndFollow(tab); }
       else if (signed.message) return void await awaitLogin(signed.message);
     }
     if (r.ok) {
@@ -296,11 +317,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
-    if (msg.type === 'send') return [await sendSite(await chrome.tabs.get(msg.tabId))];
+    if (msg.type === 'send') return [await sendAndFollow(await chrome.tabs.get(msg.tabId))];
     if (msg.type === 'send-all') {
       const tabs = (await chrome.tabs.query({})).filter((t) => siteFor(t.url));
       const seen = new Set(), results = [];
-      for (const t of tabs) { const id = siteFor(t.url).id; if (!seen.has(id)) { seen.add(id); results.push(await sendSite(t)); } }
+      for (const t of tabs) { const id = siteFor(t.url).id; if (!seen.has(id)) { seen.add(id); results.push(await sendAndFollow(t)); } }
       return results;
     }
     if (msg.type === 'record') return setRecording(await chrome.tabs.get(msg.tabId), msg.on);

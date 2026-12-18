@@ -29,7 +29,7 @@ npx playwright install chromium   # only if Google Chrome is not installed
 npm run demo                      # http://localhost:4690, then press "Sync now"
 ```
 
-- `npm run demo`: start the made-up institutions (ports 4701-4705, and a demo inbox on 4706) and the demo dashboard together.
+- `npm run demo`: start the made-up institutions (ports 4701-4705, a demo inbox on 4706, and the mortgage servicer's second site on 4707) and the demo dashboard together.
   Harborline Bank (checking + savings), Kestrel Card, Copperleaf Card, Meridian Wealth (brokerage, Roth IRA, 401(k))
   and Lakeshore Home Loans (mortgage). Their logins are filled in automatically.
 - `npm run demo:sync`: sync every demo institution from the command line (same as the "Sync now" button).

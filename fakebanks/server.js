@@ -12,6 +12,8 @@
 //   4704 Meridian Wealth   two-step login with a username box that masks what is typed and throws away
 //                          anything not typed key by key, then a texted code; JSON API behind the session cookie
 //   4705 Lakeshore Home Loans  password + security question, payment history split into principal/interest/escrow
+//   4707 Lakeshore Servicing  the second site of the same servicer: the rate and payment history,
+//                          reached from the first site's "Account Details" button
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +27,8 @@ const TTL = 15 * 60_000;
 
 // The made-up inbox. Sites "email" a code by adding to it; nothing is ever really sent.
 const mailbox = [];
+// One-time passes from Lakeshore's first site to its servicing site.
+const handovers = new Map();
 const deliver = (name, email, subject, text) => { mailbox.unshift({ id: randomUUID(), name, email, subject, text, at: new Date().toISOString() }); mailbox.length = Math.min(mailbox.length, 50); };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const usd = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -376,7 +380,36 @@ createSite({ port: 4705, name: 'Lakeshore Home Loans', color: '#34495e', handler
     session.stage = 'ok'; return c.redirect('/loan');
   }
   if (session.stage !== 'ok') return c.redirect('/challenge');
-  if (path === '/' || path === '/loan') {
+  if (path === '/' || path === '/loan') {   // the summary only; the rate and the payment history are on the servicing site
+    return c.html(`<div class="box" id="loan-summary"><h2>${esc(m.name)}</h2><dl>
+      <dt>Loan number</dt><dd data-field="loan-number">${m.number}</dd>
+      <dt>Unpaid principal balance</dt><dd data-field="principal-balance">${usd(-m.bal)}</dd>
+      <dt>Next payment due</dt><dd data-field="next-due">${mdy(m.nextDue)}</dd>
+      <dt>Payment amount</dt><dd data-field="payment-amount">${usd(m.pi + m.escrow)}</dd></dl>
+      <button type="button" id="accountDetails">Account Details</button></div>
+      <script>document.getElementById('accountDetails').addEventListener('click', () => { location.href = '/details'; });</script>`);
+  }
+  if (path === '/details') {   // hand over to the servicing site, already signed in, as real servicers do
+    const token = randomUUID(); handovers.set(token, Date.now() + 60_000);
+    return c.redirect(`http://localhost:4707/servicing/sso?token=${token}`);
+  }
+  return false;
+} });
+
+// ---------- 4707 Lakeshore Servicing (the second site of the same servicer) ----------
+// Where the loan's details live. There is no sign-in page here: you arrive from the first site's
+// "Account Details" button, which hands you over already signed in.
+createSite({ port: 4707, name: 'Lakeshore Servicing', color: '#2c3e50', handler: (c) => {
+  const { path, session, world } = c;
+  const m = world.accounts.mtg;
+  if (path === '/servicing/sso') {
+    const token = c.url.searchParams.get('token');
+    if (!(handovers.get(token) > Date.now())) return c.redirect('http://localhost:4705/signin');
+    handovers.delete(token); c.start({ stage: 'ok' });
+    return c.redirect(`/servicing/${m.number}/dashboard`);
+  }
+  if (session?.stage !== 'ok') return c.redirect('http://localhost:4705/signin');
+  if (/^\/servicing\/[^/]+\/dashboard$/.test(path)) {
     return c.html(`<div class="box" id="loan-summary"><h2>${esc(m.name)}</h2><dl>
       <dt>Loan number</dt><dd data-field="loan-number">${m.number}</dd>
       <dt>Unpaid principal balance</dt><dd data-field="principal-balance">${usd(-m.bal)}</dd>

@@ -62,6 +62,9 @@ try {
   if (sent.length !== 5 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
+  // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
+  const lake = sent.find((l) => /Lakeshore/.test(l)) ?? '';
+  if (!/then from "Account Details"/.test(lake)) fail(`Lakeshore's second site should have been reached and read: ${lake}`);
   const verify = spawnSync('node', ['scripts/verify-fake.js'], { cwd: root, env, encoding: 'utf8' });
   const lines = verify.stdout.trim().split('\n');
   console.log(`data check  -> ${lines.filter((l) => l.startsWith('ok')).length} passed, ${lines.filter((l) => l.startsWith('FAIL')).length} failed: ${lines.at(-1)}`);

@@ -23,6 +23,7 @@ export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:
 //   code:     who the site's emailed codes come from, so only that mail is looked at
 //   allow:    other addresses of the site Chrome must be told the extension may use
 //   skipChoice: a way of verifying a new device not to pick ('more' = "another way", where the list that follows does not take a program's pick)
+//   follow:   the rest of the data is on a second site of the same institution, reached by pressing this control on the first
 //   keyed:    enter the login one key at a time, for a site whose form does not take a value set in one go
 const sender = (domain) => ({ from: new RegExp(`@([a-z0-9-]+\\.)*${domain.replace(/\./g, '\\.')}$`, 'i') });
 export const SITES = [
@@ -39,7 +40,7 @@ export const SITES = [
     home: 'https://online.citi.com/US/ag/dashboard/summary', loggedIn: /^https:\/\/online\.citi\.com\/US\/ag\/dashboard\//,
     signIn: /^https:\/\/(www|online)\.citi\.com\//, code: sender('citi.com'), allow: ['https://www.citi.com/*'] },
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
-    home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/,
+    home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
   { id: 'newrez', name: 'Newrez (account details)', match: /^https:\/\/servicing\.newrez\.com\//, capture: newrezServicing, target: 'real',
     loggedIn: /^https:\/\/servicing\.newrez\.com\/servicing\/[^/]+\/(dashboard|payments)/, ownTab: true },
@@ -56,9 +57,12 @@ export const SITES = [
     home: 'http://localhost:4704/portfolio', loggedIn: /^http:\/\/localhost:4704\/portfolio/,
     signIn: /^http:\/\/localhost:4704\/login/ },
   { id: 'lakeshore', name: 'Lakeshore Home Loans (demo)', match: /^http:\/\/localhost:4705\//, file: 'sites/demo/lakeshore.js', target: 'demo',
-    home: 'http://localhost:4705/loan', loggedIn: /^http:\/\/localhost:4705\/loan/,
+    home: 'http://localhost:4705/loan', loggedIn: /^http:\/\/localhost:4705\/loan/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^http:\/\/localhost:4705\/(signin|challenge)/ },
+  { id: 'lakeshore', name: 'Lakeshore Servicing (demo)', match: /^http:\/\/localhost:4707\//, file: 'sites/demo/lakeshore-servicing.js', target: 'demo',
+    loggedIn: /^http:\/\/localhost:4707\/servicing\/[^/]+\/dashboard/, ownTab: true },
 ];
 
+// (Lakeshore's second site is listed with it above; see `follow`.)
 export const siteFor = (url) => SITES.find((s) => s.match.test(url ?? ''));
 export const targetFor = (url) => TARGETS[siteFor(url)?.target ?? (/^http:\/\/localhost[:/]/.test(url ?? '') ? 'demo' : 'real')];
