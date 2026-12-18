@@ -28,9 +28,16 @@ function onPage(step, data) {
   const inputs = Q('input').filter(shown);
   const plain = inputs.filter((i) => ['text', 'email', 'tel', 'number'].includes(i.type));
   const pass = inputs.find((i) => i.type === 'password' && i.autocomplete !== 'one-time-code');
-  const code = pass ? null : inputs.find((i) => i.autocomplete === 'one-time-code') ?? plain.find((i) => /otp|verif|security.?code|one.?time|\bcode\b/i.test(words(i)));
-  const user = pass ? plain.filter((i) => pass.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)
-    : !code && plain.length === 1 && /user|login|e-?mail|\bid\b/i.test(words(plain[0])) ? plain[0] : null;
+  // A box for a code. Beside a password box it must plainly be one (marked as a one-time code, or
+  // named as one and taking digits), so that an ordinary username box is never mistaken for it.
+  const plainlyCode = (i) => i.autocomplete === 'one-time-code' || (/one.?time|otp|verification code|security code|\bpasscode\b/i.test(words(i)) && (['number', 'tel'].includes(i.type) || i.inputMode === 'numeric'));
+  const codeBox = inputs.find((i) => i.type !== 'password' && i.autocomplete === 'one-time-code') ?? plain.find((i) => /otp|verif|security.?code|one.?time|\bcode\b/i.test(words(i)));
+  const before = pass ? plain.filter((i) => pass.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_PRECEDING) : [];
+  // Some sites ask for the code and the password again on one page. That page is a code page: the
+  // code goes in its box and the password in the password box. The username is never put in a code box.
+  const code = codeBox && (!pass || plainlyCode(codeBox)) ? codeBox : null;
+  const user = code ? null : pass ? before.at(-1)
+    : plain.length === 1 && /user|login|e-?mail|\bid\b/i.test(words(plain[0])) ? plain[0] : null;
   const buttons = (root) => (root === document ? Q('button, input[type=submit], [role=button]') : [...root.querySelectorAll('button, input[type=submit], [role=button]')]).filter(shown);
   const label = (b) => (b.textContent || b.value || b.getAttribute('aria-label') || '').trim();
   const remember = pass || code || user ? null : buttons(document).find((b) => /remember (this|my) (device|computer|browser)|trust this (device|computer|browser)/i.test(label(b)));
@@ -67,7 +74,7 @@ function onPage(step, data) {
   const innermost = (re) => everything.filter((e) => shown2(e) && re.test(e.textContent) && e.textContent.trim().length < 60).filter((e, _, all) => !all.some((o) => o !== e && e.contains(o)))[0];
   const cards = pass || code || user || push || choice ? [] : WAYS.map(([kind, re]) => ({ kind, el: innermost(re) })).filter((c) => c.el);
   const card = cards.length >= 2 ? cards.find((c) => c.kind !== 'voice') : null;
-  if (step === 'look') return { has: pass ? 'password' : code ? 'code' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : remember ? 'remember' : 'none', url: location.href,
+  if (step === 'look') return { has: code ? 'code' : pass ? 'password' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : remember ? 'remember' : 'none', url: location.href,
     sig: choice ? options.map((o) => o.text.replace(/\d/g, '9').slice(0, 30)).join('|') : card ? cards.map((c) => c.kind).join('|') : '' };
   if (step === 'choose' && !choice && card) { tickRemember(); press(card.el); return { picked: card.kind, cards: true }; }   // the card's own text: the press travels up to whatever the card is made of
   if (step === 'choose' && choice) {
@@ -179,7 +186,9 @@ function onPage(step, data) {
   }
   if (step === 'code' && code) {
     tickRemember();
-    put(code, data.code); send(code);
+    put(code, data.code);
+    if (pass && data.password) { put(pass, data.password); nudge(pass); }   // the page that wants the password again alongside the code
+    send(code);
   }
   // "Remember this device", where offered, means fewer codes and approvals later.
   // The real checkbox is often hidden behind a styled label, so it is ticked through its label when that is what shows.
@@ -331,7 +340,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       const got = await awaitCode(site, login.inbox, since, authenticator);
       if (!got.code) return { ok: false, message: got.message };
       await say('Entering the code');
-      await run('code', { code: got.code });
+      await run('code', { code: got.code, password: login.password });
     }
     if (has === 'push') {   // the site wants a tap in its phone app: ask for it, then give you three minutes
       const asks = await run('outline').then((r) => r[0]?.result?.headings?.[0]).catch(() => '');

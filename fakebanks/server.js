@@ -1,11 +1,13 @@
 // Four fake institutions on four ports, each built differently on purpose so
 // the scrapers have to cope with different login flows and data formats.
-//   4701 Harborline Bank   server-rendered pages, password + emailed code, then a promotional page
+//   4701 Harborline Bank   server-rendered pages, password, then a page asking for an emailed code AND
+//                          the password again, then a promotional page
 //                          in the way of the accounts, paged tables
 //   4702 Kestrel Card      single-page app over a JSON API, "Load more" paging; a login form that only
 //                          notices a password that was edited, as some carelessly built sites do;
 //                          then a code from an authenticator app
-//   4703 Copperleaf Card   server-rendered, an approval sent to its phone app, "remember this device" step, CSV download; a login form that
+//   4703 Copperleaf Card   server-rendered, a new-device check (a radio, then a home-made list that
+//                          ignores a program's pick), an approval sent to its phone app, "remember this device" step, CSV download; a login form that
 //                          refuses a passcode unless its field was clicked into and typed in
 //   4704 Meridian Wealth   two-step login with a username box that masks what is typed and throws away
 //                          anything not typed key by key, then a texted code; JSON API behind the session cookie
@@ -87,7 +89,8 @@ createSite({ port: 4701, name: 'Harborline Bank', color: '#0b4f6c', handler: (c)
     <label>Password<input id="password" name="password" type="password"></label><button id="sign-in">Sign in</button></form>
     <p>Demo login: <code>demo</code> / <code>harbor-demo</code></p></div>`, err ? 401 : 200);
   const verify = (err = '') => c.html(`<div class="box"><h2>Verify it's you</h2><p>We emailed a 6-digit code to d•••@mail.example.</p>${err && `<p class="err">${err}</p>`}
-    <form method="post" action="/verify"><label>Security code<input id="code" name="code" inputmode="numeric"></label><button id="verify">Continue</button></form>
+    <form method="post" action="/verify"><label>One-time code<input id="code" name="code" type="number" autocomplete="one-time-code"></label>
+      <label>Password<input id="verify-password" name="password" type="password" autocomplete="current-password"></label><button id="verify">Continue</button></form>
     <p>The demo inbox is at <a href="http://localhost:4706/" target="_blank">localhost:4706</a>.</p></div>`);
   if (path === '/logout') { c.end(); return c.redirect('/login'); }
   if (path === '/login') {
@@ -109,7 +112,7 @@ createSite({ port: 4701, name: 'Harborline Bank', color: '#0b4f6c', handler: (c)
   if (path === '/verify') {
     if (!session) return c.redirect('/login');
     if (method !== 'POST') return verify();
-    if (form.code !== session.code) return verify('That code is not right. Try again.');
+    if (form.code !== session.code || form.password !== 'harbor-demo') return verify('We weren\'t able to sign you in. Check the code and your password.');   // the code AND the password again, on one page
     session.stage = 'ok'; return c.redirect('/offer');   // straight after signing in: a promotion, not the accounts
   }
   if (path === '/offer' && session?.stage === 'ok') {
@@ -229,9 +232,36 @@ createSite({ port: 4703, name: 'Copperleaf Card Services', color: '#a8501a', han
   if (path === '/login') {
     if (method !== 'POST') return login();
     if (form.userId !== 'demo' || form.passcode !== 'copper-demo') return login('Sign on failed.');
-    c.start({ stage: 'push' }); return c.redirect('/push');
+    c.start({ stage: 'device' }); return c.redirect('/device');
   }
   if (!session) return c.redirect('/login');
+  if (path === '/device') {   // how to verify a new device: a radio first, then a home-made list to pick from
+    if (session.stage !== 'device') return c.redirect('/push');
+    if (method === 'POST') {
+      if (form.how === 'push') { session.stage = 'push'; return c.redirect('/push'); }
+      return c.html('<div class="box"><h2>Not part of this demo</h2><p>Codes by text, call or email are not sent here. <a href="/device">Choose the notification instead.</a></p></div>');
+    }
+    return c.html(`<div class="box"><h2>We don't recognize this device</h2><p>How should we get in touch?</p><p class="err" id="way-error" hidden>Tell us where we should send your code.</p>
+      <form method="post" action="/device" id="device-form">
+        <label><input type="radio" name="how" value="push" style="display:inline;width:auto"> Send a notification to my phone</label>
+        <label><input type="radio" name="how" value="other" style="display:inline;width:auto"> Contact me in a different way</label>
+        <div id="ways" hidden><input type="button" id="styled-select" name="contact" value="Tell us how" aria-label="Tell us how" style="width:260px">
+          <ul role="listbox" id="way-list" hidden style="list-style:none;padding:0;margin:0 0 14px;border:1px solid #bbb;width:260px">
+            <li role="presentation"><a role="option" href="#" data-way="text"><span>TEXT ME xxx-xxx-0142</span></a></li>
+            <li role="presentation"><a role="option" href="#" data-way="call"><span>CALL ME xxx-xxx-0142</span></a></li>
+            <li role="presentation"><a role="option" href="#" data-way="email"><span>EMAIL ME d•••@mail.example</span></a></li>
+          </ul><input type="hidden" name="way" id="way"></div>
+        <button id="device-next">Next</button></form></div>
+      <script>
+        // Built the way one real site builds it: the list is home-made, and it only takes a pick that
+        // the browser says came from a person. A pick made by a program is ignored without a word.
+        const ways = document.getElementById('ways'), list = document.getElementById('way-list'), face = document.getElementById('styled-select'), way = document.getElementById('way');
+        for (const r of document.querySelectorAll('input[name=how]')) r.addEventListener('change', () => { ways.hidden = document.querySelector('input[name=how]:checked')?.value !== 'other'; });
+        face.addEventListener('click', () => { list.hidden = !list.hidden; });
+        list.addEventListener('click', (e) => { e.preventDefault(); const a = e.target.closest('a'); if (!a || !e.isTrusted) return; way.value = a.dataset.way; face.value = a.textContent; list.hidden = true; });
+        document.getElementById('device-form').addEventListener('submit', (e) => { if (document.querySelector('input[name=how]:checked')?.value === 'other' && !way.value) { e.preventDefault(); document.getElementById('way-error').hidden = false; } });
+      </script>`);
+  }
   if (path === '/push') {   // an approval on the site's phone app: only a person with the phone can give it
     if (session.stage !== 'push') return c.redirect('/remember');
     if (method === 'POST') { session.sentAt = Date.now(); return c.redirect('/push'); }
@@ -246,7 +276,7 @@ createSite({ port: 4703, name: 'Copperleaf Card Services', color: '#a8501a', han
     return c.html(`<div class="box"><h2>Remember this device?</h2><p>We won't ask extra security questions next time.</p>
       <form method="post" action="/remember"><button name="choice" value="yes">Remember this device</button> <button name="choice" value="no" id="not-now">Not now</button></form></div>`);
   }
-  if (session.stage !== 'ok') return c.redirect(session.stage === 'push' ? '/push' : '/remember');
+  if (session.stage !== 'ok') return c.redirect(session.stage === 'device' ? '/device' : session.stage === 'push' ? '/push' : '/remember');
   if (path === '/' || path === '/overview') {
     const recent = [...k.tx].reverse().slice(0, 8);
     return c.html(`<div class="box"><h2>${esc(k.name)} ending in ${k.last4}</h2><dl>

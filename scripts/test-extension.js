@@ -41,9 +41,9 @@ try {
 
   // Log in to each site the way a person would.
   const logins = {
-    4701: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'harbor-demo'); await t.click('#sign-in'); await t.check('input[value="email"]'); await t.click('#how-next'); await t.fill('#code', (await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/security code is (\d{6})/)[1]); await t.click('#verify'); await t.waitForURL(/\/offer$/); await t.goto('http://localhost:4701/accounts'); await t.waitForSelector('.acct'); },
+    4701: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'harbor-demo'); await t.click('#sign-in'); await t.check('input[value="email"]'); await t.click('#how-next'); await t.fill('#code', (await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/security code is (\d{6})/)[1]); await t.fill('#verify-password', 'harbor-demo'); await t.click('#verify'); await t.waitForURL(/\/offer$/); await t.goto('http://localhost:4701/accounts'); await t.waitForSelector('.acct'); },
     4702: async (t) => { await t.fill('#user-id', 'demo'); await t.locator('#pass').pressSequentially('kestrel-demo'); await t.click('#login-form button'); await t.fill('#totp-code', totp(await t.locator('#demo-key').innerText()).code); await t.click('#code-form button'); await t.waitForSelector('#card-summary'); },
-    4703: async (t) => { await t.fill('input[name="userId"]', 'demo'); await t.locator('input[name="passcode"]').pressSequentially('copper-demo'); await t.click('button[type="submit"]'); await t.click('#send-push'); await t.click('#not-now', { timeout: 20_000 }); await t.waitForSelector('[data-field="current-balance"]'); },
+    4703: async (t) => { await t.fill('input[name="userId"]', 'demo'); await t.locator('input[name="passcode"]').pressSequentially('copper-demo'); await t.click('button[type="submit"]'); await t.check('input[value="push"]'); await t.click('#device-next'); await t.click('#send-push'); await t.click('#not-now', { timeout: 20_000 }); await t.waitForSelector('[data-field="current-balance"]'); },
     4704: async (t) => { await t.locator('#username').pressSequentially('demo'); await t.click('#next'); await t.fill('#password', 'meridian-demo'); await t.click('#log-in'); await t.fill('#code', await t.locator('#demo-code').innerText()); await t.click('#verify'); await t.waitForSelector('#portfolio'); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
@@ -129,6 +129,15 @@ try {
   await dash('/api/code', { site: 'meridian', code: await codePage.locator('#demo-code').innerText() });
   st = await until('the refresh that signs in', settledAll, 150_000);
   console.log('signs in    ->', states(st));
+  // Copperleaf's new-device check: coincell tries "another way" and its home-made list, which ignores a
+  // program's pick, and must then fall back to the notification rather than press on without a choice.
+  const copperNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'copperleaf.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'copperleaf.signin.extension.jsonl'), 'utf8') : '';
+  if (!/after choosing push \(next pressed: true;[^)]*fell back to push/.test(copperNotes)) fail('Copperleaf\'s list ignores a program\'s pick; coincell should have fallen back to the notification');
+  else console.log('device check -> copperleaf\'s list ignored the pick, and coincell fell back to the phone notification');
+  // Harborline's code page also asks for the password: the code must go in the code box, the password in the password box.
+  const harborCode = (fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  if (!harborCode.some((e) => e.has === 'code' && e.outline.fields.some((f) => f.type === 'password' && f.shown))) fail('Harborline\'s code page has a password box too; it should have been treated as a code page');
+  else console.log('code+password -> harborline asked for the code and the password on one page, and got each in its own box');
   // Harborline's promotion must have been met and passed, not clicked: the sign-in record says so.
   const harborNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '';
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
