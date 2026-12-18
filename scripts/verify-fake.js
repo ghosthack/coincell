@@ -25,7 +25,10 @@ for (const a of accounts) {
 }
 const all = getTransactions({ limit: 2000 });
 const movers = all.filter((t) => /AUTOPAY|PYMT|PAYMENT RECEIVED|ONLINE PAYMENT|Transfer (to|from)|MERIDIAN WEALTH|funds transfer|IRA contribution/i.test(t.description));
-const unlinked = movers.filter((t) => !t.transfer_id);
+const settled = new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10);   // the other side of anything newer may not have posted yet
+const unlinked = movers.filter((t) => !t.transfer_id && t.date < settled);
+const early = movers.filter((t) => /COPPERLEAF CARD PYMT/.test(t.description) && t.transfer_id).filter((t) => { const card = all.find((x) => x.id === t.transfer_id); return card && card.date < t.date; });
+check('card payments credited before the bank showed them, matched', early.length, w.chk.tx.filter((t) => t.desc === 'COPPERLEAF CARD PYMT').length);
 check('own-account moves left unmatched', unlinked.length, 0);
 for (const t of unlinked) console.log('     ', t.date, t.account_name, t.description, t.amount);
 const wrong = all.filter((t) => t.transfer_id && !movers.includes(t));

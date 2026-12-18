@@ -99,7 +99,8 @@ export function buildWorld(now = new Date()) {
     if (dom === 16) { post('chk', date, 'Transfer to Savings ••9020', -500, 'Transfer'); post('sav', date, 'Transfer from Checking ••4471', 500, 'Transfer'); }
     if (dom === 28) {
       const due = A.cop.statement.remaining;
-      if (due > 0) { post('chk', date, 'COPPERLEAF CARD PYMT', -due, 'ACH'); schedule(d, 1, (dt) => post('cop', dt, 'ONLINE PAYMENT, THANK YOU', due, 'Payment')); }
+      // This issuer credits the payment at once; the bank shows it leaving three days later.
+      if (due > 0) { post('cop', date, 'ONLINE PAYMENT, THANK YOU', due, 'Payment'); schedule(d, 3, (dt) => post('chk', dt, 'COPPERLEAF CARD PYMT', -due, 'ACH')); }
     }
     if (r() < 0.06) post('chk', date, 'ATM WITHDRAWAL 3RD & MAIN', -60, 'ATM');
 

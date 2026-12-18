@@ -237,13 +237,15 @@ const TRADES = new Set(['Buy', 'Sell', 'Dividend', 'Interest', 'Fee', 'Tax']); /
  * payment leaving checking and arriving on the card, a transfer to savings, a
  * deposit to the broker. A pair is the same amount to the cent, in different
  * accounts, with the arrival from 1 day before to 4 days after the departure.
+ * Card issuers often credit a payment days before the bank shows it leaving, so
+ * a payment from a bank account to a card may arrive up to 5 days early.
  * When several payments of the same amount could claim one arrival (rent and a
  * mortgage payment of equal size on the same day), the one whose description
  * names the other institution or account number wins.
  * Linked pairs are not counted as income or spending.
  */
 export function linkTransfers() {
-  const rows = db.prepare(`SELECT t.id, t.account_id, t.date, t.amount, t.category, t.description, a.bank, a.mask
+  const rows = db.prepare(`SELECT t.id, t.account_id, t.date, t.amount, t.category, t.description, a.bank, a.mask, a.type
     FROM transactions t JOIN accounts a ON a.id = t.account_id
     WHERE t.transfer_id IS NULL ORDER BY t.date, t.id`).all().filter((r) => !TRADES.has(r.category));
   const arrivals = new Map();
@@ -263,7 +265,8 @@ export function linkTransfers() {
       for (const inn of arrivals.get(Math.round(-out.amount * 100)) ?? []) {
         if (used.has(inn.id) || inn.account_id === out.account_id) continue;
         const gap = Math.round((Date.parse(inn.date) - Date.parse(out.date)) / 86_400_000);
-        if (gap < -1 || gap > 4) continue;
+        const earliest = out.type === 'cash' && inn.type === 'credit' ? -5 : -1;
+        if (gap < earliest || gap > 4) continue;
         if (needHint && !mentions(out, inn) && !mentions(inn, out)) continue;
         if (!best || Math.abs(gap) < Math.abs(best.gap)) best = { inn, gap };
       }
