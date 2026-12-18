@@ -42,7 +42,7 @@ export const SITES = [
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
     home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
-  { id: 'newrez', name: 'Newrez (account details)', match: /^https:\/\/servicing\.newrez\.com\//, capture: newrezServicing, target: 'real',
+  { id: 'newrez', name: 'Newrez (account details)', match: /^https:\/\/servicing\.newrez\.com\//, capture: newrezServicing, target: 'real', allow: ['https://servicing.newrez.com/*'],
     loggedIn: /^https:\/\/servicing\.newrez\.com\/servicing\/[^/]+\/(dashboard|payments)/, ownTab: true },
   { id: 'harborline', name: 'Harborline Bank (demo)', match: /^http:\/\/localhost:4701\//, file: 'sites/demo/harborline.js', target: 'demo',
     home: 'http://localhost:4701/accounts', loggedIn: /^http:\/\/localhost:4701\/accounts/,

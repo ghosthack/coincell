@@ -48,7 +48,7 @@ $('send').addEventListener('click', async () => {
 $('send-all').addEventListener('click', () => run($('send-all'), { type: 'send-all' }));
 
 // Signing in with saved logins needs Chrome's leave for each site's sign-in pages, and for Gmail's feed of unread mail.
-const needed = [...new Set([...SITES.filter((s) => s.target === 'real' && s.signIn).flatMap((s) => [...(s.home ? [`${new URL(s.home).origin}/*`] : []), ...(s.allow ?? [])]), 'https://mail.google.com/*'])];
+const needed = [...new Set([...SITES.filter((s) => s.target === 'real').flatMap((s) => [...(s.home ? [`${new URL(s.home).origin}/*`] : []), ...(s.allow ?? [])]), 'https://mail.google.com/*'])];
 const paintAllow = async () => { if (await chrome.permissions.contains({ origins: needed })) { $('allow').disabled = true; $('allow').textContent = 'Allowed ✓'; } };
 paintAllow();
 $('allow').addEventListener('click', async () => { await chrome.permissions.request({ origins: needed }); paintAllow(); });

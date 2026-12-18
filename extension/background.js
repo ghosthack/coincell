@@ -136,6 +136,9 @@ function sendRecord(site, log, ok, message) {
 async function sendSite(tab) {
   const site = siteFor(tab.url);
   if (!site) return { ok: false, name: new URL(tab.url).hostname, message: 'coincell does not know this site yet.' };
+  // Chrome only lets the extension read sites you have allowed. Say so plainly, instead of reading nothing and blaming the site.
+  const origin = new URL(tab.url).origin;
+  if (!origin.startsWith('http://localhost') && !(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) return { ok: false, name: site.name, message: `Chrome has not been told the extension may read ${new URL(tab.url).hostname}. Press "Allow" beside "Sign-in help" in the extension's popup.` };
   const log = { steps: [], captured: [] };
   let result;
   try {
