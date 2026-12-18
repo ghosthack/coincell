@@ -333,6 +333,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       await say(`${asks ? `The site says: “${asks}”.` : ''} Approve the sign-in on your phone.`.trim(), 'needs-approval');
       patience = 260;
     }
+    if (has.startsWith('choose') && site.yourChoice) return { ok: false, message: 'The site is asking how to verify this device. Choose one in its tab and finish there; it will be read as soon as you are in.' };
     if (has.startsWith('choose')) {
       const trail = [];
       const chosen = (await run('choose'))[0]?.result ?? {};
