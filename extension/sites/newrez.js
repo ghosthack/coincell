@@ -4,7 +4,10 @@
 // payment history, which live on other pages.
 globalThis.__coincellSite = async () => {
   const { parseMoney, text } = globalThis.coincell;
-  const cards = [...document.querySelectorAll('mad-servicing-loan-card, .servicing-loan-cards .loan-card')].filter((el, i, all) => !all.some((other) => other !== el && other.contains(el)));
+  // The page draws the loan cards a while after it opens, longer when the computer has just woken: wait for them.
+  const find = () => [...document.querySelectorAll('mad-servicing-loan-card, .servicing-loan-cards .loan-card')].filter((el, i, all) => !all.some((other) => other !== el && other.contains(el)));
+  let cards = find();
+  for (const end = Date.now() + 20_000; !cards.length && Date.now() < end; cards = find()) await new Promise((r) => setTimeout(r, 500));
   const accounts = [];
   for (const card of cards) {
     const number = text(card.querySelector('.loan-card__number')).replace(/\D/g, '');
