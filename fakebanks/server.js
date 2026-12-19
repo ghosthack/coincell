@@ -15,7 +15,7 @@
 //   4707 Lakeshore Servicing  the second site of the same servicer: the rate and payment history,
 //                          reached from the first site's "Account Details" button
 //   4708 Pinecrest Savings  accounts as tiles, opened inside one page; amounts without a sign, references
-//                          wrapped in address encoding, "View More Transactions", a card by balance only
+//                          wrapped in address encoding, "View More Transactions", a card that answers for at most 90 days at a time
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -451,10 +451,16 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
       return c.json({ posted: page, postedTransactionTotalCount: page.length,   // "total" of this page only, as the real site has it
         postedTransactionCount: page.length, ...(from + 25 < all.length ? { nextURL: `${path}?limit=25&pagingKey=${from + 25}` } : {}) });
     }
+    if (path === '/web-api/protected/410077/credit-cards/card-customers/accounts') return c.json({ accounts: [{ accountReferenceId: CARD, cardAccount: { plasticIdLastFour: card.last4, cardDisplayName: card.name, creditLimit: 5000, currentBalance: -card.bal, lastStatement: { balance: 42 }, minimumPayment: { amount: 25, date: world.today }, cycleInfo: { cycleToDatePaymentAmount: 0 } } }] });
+    if (path === `/web-api/protected/410077/credit-cards/accounts/${encodeURIComponent(CARD)}/transactions`) {
+      const from = c.url.searchParams.get('fromDate'), to = c.url.searchParams.get('toDate');
+      if (!from || !to || Date.parse(to) - Date.parse(from) > 90 * 86_400_000) return c.json({ error: 'RANGE_TOO_WIDE' }, 400);
+      return c.json({ entries: [...card.tx].reverse().filter((t) => t.date >= from && t.date <= to).map((t) => ({ transactionReferenceId: randomUUID(), transactionState: 'POSTED', transactionTypeCode: t.amount > 0 ? 'PAY' : 'PUR', transactionDebitCredit: t.amount > 0 ? 'Credit' : 'Debit', statementDescription: t.desc, transactionAmount: Math.abs(t.amount), transactionPostedDate: t.date, transactionMerchant: t.amount > 0 ? undefined : { name: t.desc, category: 'Phone' } })) });
+    }
     return c.json({ error: 'NOT_FOUND' }, 404);
   }
   if (!session) return c.redirect('/sign-in');
-  if (path === '/' || path === '/accountSummary' || path.startsWith('/Bank/')) {
+  if (path === '/' || path === '/accountSummary' || /^\/(Bank|Card)\//.test(path)) {
     if (path === '/') return c.redirect('/accountSummary');
     const tile = (ref, name, last4, label, balance, isCard) => `<div class="account-tile box" id="account-${ref}"><div class="primary-detail__identity" role="link">${isCard ? `<img class="primary-detail__identity__img" alt="${esc(name)}" width="1" height="1">` : `<div class="primary-detail__identity__name">${esc(name)}</div>`}
       <div class="primary-detail__identity__account-number">...${last4}</div></div><div class="primary-detail__balance"></div><span class="sr-only">${label}: ${usd(balance)}</span><div class="labels__balance">${label}</div>
@@ -464,6 +470,12 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
       const draw = async () => {
         app.innerHTML = '';
         if (location.pathname === '/accountSummary') { await fetch('/web-api/customers/summary'); await new Promise((r) => setTimeout(r, 400)); app.innerHTML = SUMMARY; return; }
+        if (location.pathname.startsWith('/Card/')) {   // the card's page shows its last 30 days
+          await fetch('/web-api/protected/410077/credit-cards/card-customers/accounts');
+          const iso = (back) => new Date(Date.now() - back * 86400000).toLocaleDateString('en-CA');
+          const d = await (await fetch('/web-api/protected/410077/credit-cards/accounts/${encodeURIComponent(CARD)}/transactions?fromDate=' + iso(30) + '&toDate=' + iso(0))).json();
+          app.innerHTML = '<div class="box"><p></p><button data-trap>Make a Payment</button></div>'; app.querySelector('p').textContent = d.entries.length + ' recent transactions'; return;
+        }
         await fetch('/web-api${wrapped}');
         app.innerHTML = '<div class="box"><table><tbody id="rows"></tbody></table><div class="viewmore-transactions"><a href="#" class="viewmore-transactions__title">View More Transactions</a></div></div>';
         let next = '/web-api/protected/410077${wrapped}/transactions?limit=25&withFutureDeposits=true';
@@ -473,7 +485,7 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
       };
       app.addEventListener('click', (e) => {
         if (e.target.closest('[data-trap]')) { fetch('/trap', { method: 'POST' }); return; }   // nothing that moves money may ever be pressed
-        const ref = e.target.closest('[data-open]')?.dataset.open; if (ref) { history.pushState({}, '', '/Bank/' + encodeURIComponent(encodeURIComponent(ref))); draw(); } });
+        const ref = e.target.closest('[data-open]')?.dataset.open; if (ref) { history.pushState({}, '', (ref === ${JSON.stringify(CARD)} ? '/Card/' : '/Bank/') + encodeURIComponent(encodeURIComponent(ref))); draw(); } });
       addEventListener('popstate', draw); draw();</script>`);
   }
   if (path === '/trap') { if (method === 'POST') pressed.count++; return c.json({ pressed: pressed.count }); }

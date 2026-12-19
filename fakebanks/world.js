@@ -41,7 +41,7 @@ export function buildWorld(now = new Date()) {
     ira: inv('Roth IRA', 'ROTH_IRA', 'R18-220764', 35.1, { VTI: { sh: 40, cost: 10300 }, BND: { sh: 90, cost: 6700 } }),
     mtg: { inst: 'lakeshore', name: 'Home Mortgage', number: '0044871236', bal: -291400, rate: 0.0625, pi: 1970.3, escrow: 420, escrowBal: 1900, tx: [], nextDue: null },
     pin: bank('pinecrest', 'Pinecrest Performance Savings', '6604', 9000),          // shared by the household
-    pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),                 // its site shows this one by balance only
+    pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
   const post = (key, date, desc, amount, type) => {
@@ -87,6 +87,8 @@ export function buildWorld(now = new Date()) {
     }
     if (dom === 6) { post('chk', date, 'Transfer to Pinecrest ••6604', -600, 'Transfer'); schedule(d, 1, (dt) => post('pin', dt, 'Transfer from Harborline ••4471', 600, 'Transfer')); }
     if (dom === 9) post('pin', date, 'DEPOSIT J SAMPLE PAYROLL', 1800, 'Deposit');
+    if (dom === 13) post('pnc', date, 'EXAMPLE WIRELESS', -42, 'Purchase');
+    if (dom === 25 && A.pnc.bal < 0) { const due = -A.pnc.bal; post('pnc', date, 'CARD AUTOPAY RECEIVED', due, 'Payment'); post('pin', date, 'PINECREST CARD AUTOPAY', -due, 'ACH'); }
     if (dom % 7 === 4) post('pin', date, 'OTHER BANK CARD PAYMENT', -cents(90 + r() * 80), 'ACH');   // a card of someone else in the household, not connected here
     if (dom === dim) post('pin', date, 'MONTHLY INTEREST PAID', cents((A.pin.bal * 0.034) / 12), 'Interest');
     if (dom === 3) { // monthly investing: money leaves checking today, arrives at the broker tomorrow

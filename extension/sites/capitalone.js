@@ -1,11 +1,13 @@
 // Capital One, by capture. The summary page is loaded, each bank account is opened with its own
 // "View Account" button, and "View More Transactions" is pressed until the list ends; the answers
 // the site's pages receive are used. Written from a masked recording; no real values were seen.
-// Covers bank accounts in full. Credit cards are read from their tile on the summary page, balance
-// only: their own pages have not been recorded yet.
+// Covers bank accounts and credit cards. A card's page asks for its transactions by date; the same
+// question is repeated for older dates. A card whose page does not answer keeps its balance from
+// its tile on the summary page.
 import { balanceHistory, parseMoney } from '../shared.js';
 
 const DETAIL = /\/web-api\/deposits\/accounts\/([^/?]+)(\?|$)/, LIST = /\/deposits\/accounts\/([^/?]+)\/transactions(\?|$)/, TILES = /\/coincell-tiles$/;
+const CARDS = /\/credit-cards\/card-customers\/accounts(\?|$)/, CHARGES = /\/credit-cards\/accounts\/([^/?]+)\/transactions(\?|$)/;
 const day = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s ?? '')) ? String(s).slice(0, 10) : null);
 const cents = (n) => Math.round(n * 100);
 // The site writes an account's reference with one or two layers of address encoding.
@@ -57,7 +59,7 @@ export default {
       seen().push({ at: Date.now(), method: 'GET', url: `${location.origin}/coincell-tiles`, status: 200, body: { tiles: list } });
 
       const home = location.pathname, detail = [];
-      for (const { ref } of list.filter((t) => t.kind === 'bank')) {
+      for (const { ref, kind } of list.filter((t) => t.kind !== 'other')) {
         const tile = await until(() => document.getElementById(`account-${ref}`), 10_000);
         // Only the button that opens the account, never one that pays or moves anything.
         const open = [...(tile?.querySelectorAll('button.action-button') ?? [])].find((b) => /^view account$/i.test(text(b))) ?? tile?.querySelector('.primary-detail__identity[role="link"]');
@@ -65,6 +67,32 @@ export default {
         const since = Date.now();
         const lists = () => seen().filter((e) => e.at >= since && e.status < 400 && /\/deposits\/accounts\/[^/?]+\/transactions(\?|$)/.test(e.url));
         open.click();
+        if (kind === 'card') {
+          const asked = () => seen().find((e) => e.at >= since && e.status < 400 && /\/credit-cards\/accounts\/[^/?]+\/transactions\?/.test(e.url));
+          const own = await until(asked, 20_000), url = own && new URL(own.url), from = url?.searchParams.get('fromDate') ?? '';
+          let asks = 0, why = own ? 'dates in a form not known' : 'no list came';
+          if (/^\d{4}-\d{2}-\d{2}/.test(from)) {
+            const shift = (iso, days) => { const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+            let end = shift(from, -1);
+            for (let empty = 0; ; end = shift(end, -90)) {   // 90 days at a time, up to two years back, until half a year holds nothing
+              if (asks >= 8) { why = 'two years read'; break; }
+              if (empty >= 2) { why = 'nothing older'; break; }
+              url.searchParams.set('fromDate', shift(end, -89) + from.slice(10)); url.searchParams.set('toDate', end + (url.searchParams.get('toDate') ?? '').slice(10));
+              const res = await fetch(url.href, { headers: own.sent?.headers ?? {}, credentials: 'include' }).catch(() => null);
+              asks++;
+              if (!res?.ok) { why = `an answer of ${res?.status ?? 'nothing'}`; break; }
+              const got = await res.clone().json().catch(() => null);
+              empty = got?.entries?.length ? 0 : empty + 1;
+              await sleep(400);
+            }
+          }
+          detail.push(`a card: its own list and ${asks} older ones, ended by ${why}`);
+          await sleep(500);
+          history.back();
+          if (!(await until(() => location.pathname === home && tiles().length, 15_000))) break;
+          await sleep(400);
+          continue;
+        }
         await until(() => lists().length, 20_000);
         // The answers carry a "total count", but it counts only the page it came with. The end is an
         // answer with no next page, or an empty one.
@@ -119,10 +147,33 @@ export default {
       const transactions = signLines([...lines.values()]).map(({ after, ...t }) => t);
       return { ...a, transactions, history: balanceHistory(a.balance, transactions) };
     });
+    const read = new Set();
+    for (const { cardAccount: k, accountReferenceId } of captured.filter((c) => CARDS.test(c.url) && c.status < 400).at(-1)?.body?.accounts ?? []) {
+      const last4 = String(k?.plasticIdLastFour ?? ''), lists = captured.filter((c) => c.status < 400 && c.body?.entries && plain(CHARGES.exec(c.url)?.[1] ?? '') === plain(accountReferenceId));
+      const balance = k?.currentBalance ?? k?.cycleInfo?.currentBalance;
+      if (!last4 || typeof balance !== 'number' || !lists.length) continue;
+      const lines = new Map();
+      for (const c of lists) {
+        const nth = new Map();
+        for (const t of c.body.entries) {
+          const date = day(t.transactionPostedDate), amount = t.transactionAmount;
+          if (!date || typeof amount !== 'number' || amount === 0 || /pend/i.test(t.transactionState ?? '')) continue;   // pending lines change before they post
+          const moneyIn = /^(credit|cr|c)$/i.test(t.transactionDebitCredit ?? '') || (!/^(debit|dr|d)$/i.test(t.transactionDebitCredit ?? '') && (amount < 0 || t.transactionTypeCode === 'PAY'));
+          const description = String(t.statementDescription || t.transactionDescription || t.transactionMerchant?.name || 'Transaction').replace(/\s+/g, ' ').trim();
+          const what = `${date}|${amount}|${moneyIn}|${description}`, n = (nth.get(what) ?? 0) + 1;
+          nth.set(what, n);
+          lines.set(`${what}|${n}`, { date, description, amount: moneyIn ? Math.abs(amount) : -Math.abs(amount), category: moneyIn ? undefined : t.transactionMerchant?.category || undefined });
+        }
+      }
+      const transactions = [...lines.values()], due = k.lastStatement?.balance ?? k.cycleInfo?.lastStatement?.balance, paid = k.cycleInfo?.cycleToDatePaymentAmount ?? 0;
+      out.push({ id: `CARD-${last4}`, name: k.cardDisplayName || k.nameInfo?.displayName || k.cardName || 'Capital One card', mask: last4, type: 'credit', balance: -balance, creditLimit: k.creditLimit ?? null,
+        dueAmount: typeof due === 'number' ? Math.max(0, cents(due - Math.abs(paid)) / 100) : null, dueDate: day(k.minimumPayment?.date ?? k.cycleInfo?.paymentInfo?.minimumPayment?.date), transactions, history: balanceHistory(-balance, transactions) });
+      read.add(last4);
+    }
     let cards = 0;
     for (const t of tiles) {
       const balance = parseMoney(t.balance.replace(/^.*:/, ''));
-      if (t.kind !== 'card' || !t.last4 || balance == null) continue;
+      if (t.kind !== 'card' || !t.last4 || balance == null || read.has(t.last4)) continue;
       out.push({ id: `CARD-${t.last4}`, name: t.name || 'Capital One card', mask: t.last4, type: 'credit', balance: -balance, transactions: [] }); cards++;
     }
     if (!out.length) throw new Error('Capital One did not send any account details. Open your account summary, then press the button again.');
