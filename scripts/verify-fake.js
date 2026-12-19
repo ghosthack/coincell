@@ -5,7 +5,7 @@ const { buildWorld } = await import('../fakebanks/world.js');
 const { getAccounts, getTransactions, getNetWorth, getCashflow } = await import('../src/db.js');
 
 const w = buildWorld().accounts;
-const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'pinecrest:BANK-6604': w.pin, 'pinecrest:CARD-2219': w.pnc, 'juniper:CARD-3390': w.jun, 'orchard:card': { ...w.orc, bal: Math.round((w.orc.bal - w.orc.later) * 100) / 100 }, 'orchard:savings': w.ors, 'sierra:CARD-61004': w.sie, 'sierra:CARD-72009': w.sib, 'copperleaf:7731': w.cop,
+const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'pinecrest:BANK-6604': w.pin, 'pinecrest:CARD-2219': w.pnc, 'juniper:CARD-3390': w.jun, 'orchard:card': { ...w.orc, bal: Math.round((w.orc.bal - w.orc.later) * 100) / 100 }, 'orchard:savings': w.ors, 'sierra:CARD-61004': w.sie, 'sierra:CARD-72009': w.sib, 'willow:CARD-7340': w.wil, 'copperleaf:7731': w.cop,
   'meridian:Z31-553318': w.brk, 'meridian:R18-220764': w.ira, 'meridian:P40-009912': w.k401,
   'lakeshore:0044871236': { ...w.mtg, tx: w.mtg.tx.map((t) => ({ ...t, amount: t.total })) } };
 let bad = 0;

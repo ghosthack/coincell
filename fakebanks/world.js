@@ -46,6 +46,7 @@ export function buildWorld(now = new Date()) {
     orc: { ...card('orchard', 'Orchard Card', '5127', -64.2, 7000), later: 480, statements: [] },   // `later`: what is still to be billed of a purchase on installments
     sie: { ...card('sierra', 'Sierra Summit Card', '61004', 0, 9000), statements: [] },   // hardly used: some periods have nothing in them
     sib: card('sierra', 'Sierra Blue Card', '72009', -31.5, 3000),   // never used in this story
+    wil: card('willow', 'Willow Store Card', '2286', 0, 1500),   // a store's own card: one purchase a month
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
@@ -152,6 +153,8 @@ export function buildWorld(now = new Date()) {
     if (date === '2026-11-19') { post('sie', date, 'SUMMIT PARKING', -9, 'DEBIT'); post('sie', date, 'SUMMIT PARKING', -9, 'DEBIT'); }
     if (dom === 4 && A.sie.statement.remaining > 0) { const due = A.sie.statement.remaining; post('sie', date, 'ONLINE PAYMENT - THANK YOU', due, 'CREDIT'); schedule(d, 1, (dt) => post('chk', dt, 'SIERRA CARD PYMT', -due, 'ACH')); }
     if (dom === 21) { A.sie.statement = { balance: cents(-A.sie.bal), remaining: cents(Math.max(0, -A.sie.bal)), closeDate: date, dueDate: null }; A.sie.statements.push(date); }
+    if (dom === 14) post('wil', date, 'WILLOW STORE #88', -cents(21.35 + d.getMonth() * 1.7), 'Purchase');
+    if (dom === 10 && A.wil.statement.remaining > 0) { const due = A.wil.statement.remaining; post('wil', date, 'ONLINE PAYMENT', due, 'Payment'); schedule(d, 1, (dt) => post('chk', dt, 'WILLOW CARD PYMT', -due, 'ACH')); }
     // Orchard: purchases, a monthly installment (which moves from "later" to the balance), a payment from checking, and savings that only show monthly totals.
     if (dom === 7 || dom === 23) post('orc', date, dom === 7 ? 'Example Books, Music & More' : 'Example "Corner" Cafe', -cents(18.4 + d.getMonth() + dom / 10), 'Purchase');
     if (date === '2026-08-12') post('orc', date, 'Example Books, Music & More', 12.5, 'Credit');
@@ -168,6 +171,7 @@ export function buildWorld(now = new Date()) {
     if (dom === dim) post('sav', date, 'INTEREST PAYMENT', cents((A.sav.bal * 0.041) / 12), 'Interest');
     const close = (c, dueDate) => { c.statement = { balance: cents(-c.bal), remaining: cents(Math.max(0, -c.bal)), closeDate: date, dueDate }; };
     if (dom === 20) close(A.kes, iso(new Date(d.getFullYear(), d.getMonth() + 1, 15)));
+    if (dom === 16) close(A.wil, iso(new Date(d.getFullYear(), d.getMonth() + 1, 12)));
     if (dom === 17) close(A.jun, iso(new Date(d.getFullYear(), d.getMonth() + 1, 14)));
     if (dom === 5) close(A.cop, iso(new Date(d.getFullYear(), d.getMonth(), 30)));
     for (const key of ['brk', 'ira', 'k401']) A[key].hist.push({ date, value: value(A[key], day) });

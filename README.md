@@ -29,15 +29,16 @@ npx playwright install chromium   # only if Google Chrome is not installed
 npm run demo                      # http://localhost:4690, then press "Sync now"
 ```
 
-- `npm run demo`: start the made-up institutions (ports 4701-4705 and 4708-4711, a demo inbox on 4706, and the mortgage servicer's second site on 4707) and the demo dashboard together.
+- `npm run demo`: start the made-up institutions (ports 4701-4705 and 4708-4712, a demo inbox on 4706, and the mortgage servicer's second site on 4707) and the demo dashboard together.
   Harborline Bank (checking + savings), Kestrel Card, Copperleaf Card, Meridian Wealth (brokerage, Roth IRA, 401(k))
-  Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card and Orchard Card (with savings). Their logins are filled in automatically.
+  Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card and Orchard Card (with savings). Their logins are filled in automatically.
 - `npm run demo:sync`: sync every demo institution from the command line (same as the "Sync now" button).
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.
 - `npm run demo:verify`: after a sync, compare what was scraped with what the fake institutions really hold.
 - `npm run demo:test-apple`: check how Apple's answers are turned into accounts.
+- `npm run demo:test-target`: the same for the Target card's answers.
 - `npm run demo:test-cards`: check the credit card grid and its colors.
 - `npm run demo:test-signin`: the hardest sign-ins only, in about a minute.
 - `npm run demo:test-extension`: test the browser extension end to end against the fake institutions.

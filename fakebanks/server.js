@@ -21,6 +21,7 @@
 //   4710 Orchard Card       one page whose address never changes, signed in to by hand; data only for requests
 //                          with the page's own headers; transactions only as an export of at most a year; a savings account with monthly totals
 //   4711 Sierra Card        every feed is a POST that names the card by a token; one statement period per question, and some are empty
+//   4712 Willow Store Card  the sign-in page is drawn by a script; the home page asks for everything by itself, the activity last
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -649,6 +650,42 @@ createSite({ port: 4711, name: 'Sierra Card', color: '#00549a', handler: (c) => 
   if (path === '/overview') return c.html(`<div class="box"><h1>Accounts</h1><div id="cards">Loading</div><button type="button">Make a Payment</button></div><script>
     const ask = (name, body = {}) => fetch('/fn/' + name, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'one-data-correlation-id': crypto.randomUUID() }, body: JSON.stringify(body) }).then((r) => r.json());
     ask('ReadCardMemberEnrollment.web.v1').then(() => new Promise((r) => setTimeout(r, 900))).then(() => ask('ReadOverviewInsightsForMember.web.v1')).then((d) => { document.getElementById('cards').textContent = d.insights.data.sections[0].products.map((x) => x.productDisplayName).join(', '); const i = document.createElement('i'); i.id = 'activity-ready'; document.body.append(i); });</script>`);
+  return false;
+} });
+
+// ---------- 4712 Willow Store Card (the home page loads everything by itself) ----------
+createSite({ port: 4712, name: 'Willow Store Card', color: '#4b6b3c', handler: (c) => {
+  const { path, method, session, world } = c, a = world.accounts.wil, api = '/services/api', ok = { errorDetails: null, message: null, responseCode: 'success', reasonCode: 'success', errorCode: null };
+  if (path === '/logout') { c.end(); return c.redirect('/ecs/auth/?cid=DEMO1'); }
+  if (path === '/ecs/auth/token' && method === 'POST') { const b = c.body(); if (b.username !== 'demo' || b.password !== 'willow-demo') return c.json({ error: 'NO' }, 401); c.start({}); return c.json(ok); }
+  if (path === '/ecs/auth/') return c.html(`<div id="app"></div><script>setTimeout(() => {
+    document.getElementById('app').innerHTML = '<div class="box"><h1>Sign in</h1><p class="err" id="err"></p><form><label>Username<input id="username" name="username" autocomplete="username"></label><label>Password<input id="password" name="password" type="password"></label><button id="login" type="submit">Sign in</button></form><p>Demo login: <code>demo</code> / <code>willow-demo</code></p></div>';
+    document.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault();
+      const r = await fetch('/ecs/auth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: username.value, password: password.value }) });
+      if (r.ok) location.href = '/home'; else err.textContent = 'That did not match.'; });
+  }, 700);</script>`);
+  if (path.startsWith(api)) {
+    if (!session) return c.json({ responseCode: 'unauthorized' }, 401);
+    if (!c.header('x-csrf-token')) return c.json({ responseCode: 'bad request' }, 400);
+    const compact = (d) => (d ?? '').replace(/-/g, '');
+    if (path === `${api}/accounts/v1/accountsummary`) return c.json({ ...ok, accounts: [{ currentBalanceAmount: -a.bal, minimumPaymentDueAmount: Math.min(25, a.statement.remaining), availableCreditAmount: a.limit + a.bal, creditLimitAmount: a.limit, nextPaymentDueDate: a.statement.dueDate ?? '0001-01-01',
+      accountIdentifier: { maskedValue: '************7340', eValue: 'x' }, presentationInstrumentIdentifier: { maskedValue: `************${a.last4}`, eValue: 'x' } }] });   // the account has a number of its own, beside the one on the card
+    if (path === `${api}/accounts/v1/statementbalance`) return c.json({ ...ok, lastStatementBalanceAmount: a.statement.balance, lastStatementDate: compact(a.statement.closeDate) || '0', deliveryType: 'Both' });
+    if (path === `${api}/transactions/v1/pendingtransactions`) return c.json({ ...ok, transactions: [{ transactionDate: world.today, transactionDescription: 'WILLOW STORE #88 (PENDING)', transactionAmount: 9.99, transactionType: 'Purchase' }] });
+    if (path === `${api}/payments/v1/history`) return c.json({ ...ok, pagination: null, paymentHistory: [] });
+    if (path === `${api}/transactions/v1/postedtransactions` && method === 'POST') return c.json({ ...ok, pagination: null, transactions: [...a.tx].reverse().slice(0, c.body().readCount).map((t) => ({ transactionDate: t.date, postedDate: t.date, transactionDescription: t.desc, transactionAmount: Math.abs(t.amount), transactionType: t.type })) });
+    return c.json({ responseCode: 'not found' }, 404);
+  }
+  if (!session) return c.redirect('/ecs/auth/?cid=DEMO1');
+  if (path === '/home') return c.html(`<div class="box"><h2>Willow Store Card</h2><p id="balance">Loading</p><a class="btn" href="#pay">Make a payment</a></div><script>
+    const ask = (u, body) => fetch('${api}' + u, { method: body ? 'POST' : 'GET', headers: { accept: 'application/json', 'content-type': 'application/json', 'x-csrf-token': crypto.randomUUID() }, body: body && JSON.stringify(body) }).then((r) => r.json());
+    (async () => {
+      const [s] = await Promise.all([ask('/accounts/v1/accountsummary'), ask('/transactions/v1/pendingtransactions'), ask('/accounts/v1/statementbalance'), ask('/payments/v1/history?noOfDays=730')]);
+      balance.textContent = 'Current balance $' + s.accounts[0].currentBalanceAmount;
+      await new Promise((r) => setTimeout(r, 1800));   // the activity comes well after the balance
+      await ask('/transactions/v1/postedtransactions', { readCount: 50, flexLinePay: false });
+      const i = document.createElement('i'); i.id = 'activity-ready'; document.body.append(i);
+    })();</script>`);
   return false;
 } });
 
