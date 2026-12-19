@@ -159,7 +159,7 @@ export function getAccounts() {
 // 90% of today's total have a known value. From there, an account is carried forward from its
 // last known value, and the few with no value yet are held at their earliest known one.
 const COVERAGE = 0.9;
-const GROUP = { cash: 'cash', investment: 'investments', retirement: 'retirement', property: 'property', credit: 'debt', loan: 'debt' };
+const GROUP = { cash: 'cash', investment: 'investments', retirement: 'retirement', property: 'property', credit: 'cards', loan: 'loans' };
 
 function history() {
   const types = new Map(db.prepare('SELECT id, type FROM accounts').all().map((a) => [a.id, a.type]));
@@ -187,11 +187,11 @@ export function getNetWorth() {
   return history().days.map(({ date, balances }) => ({ date, value: [...balances.values()].reduce((s, v) => s + v, 0) }));
 }
 
-/** Net worth per day split into cash / investments / retirement / property / debt (debt is negative). */
+/** Net worth per day split into cash / investments / retirement / property / loans / cards (the last two are negative). */
 export function getNetWorthByType() {
   const { days, types } = history();
   return days.map(({ date, balances }) => {
-    const p = { date, cash: 0, investments: 0, retirement: 0, property: 0, debt: 0 };
+    const p = { date, cash: 0, investments: 0, retirement: 0, property: 0, loans: 0, cards: 0 };
     for (const [id, bal] of balances) p[GROUP[types.get(id)] ?? 'cash'] += bal;
     return p;
   });

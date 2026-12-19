@@ -14,7 +14,7 @@ try {
   const day = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA');
   const account = (id, type, balance, step) => ({ id, name: id, type, balance, history: Array.from({ length: 60 }, (_, i) => ({ date: day(59 - i), balance: balance - (59 - i) * step })) });
   const sent = await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'harborline', snapshot: { accounts: [
-    account('cash', 'cash', 20000, 50), account('stocks', 'investment', 90000, 300), account('ira', 'retirement', 60000, 100), account('mortgage', 'loan', -50000, 20)] } }) });
+    account('cash', 'cash', 20000, 50), account('stocks', 'investment', 90000, 300), account('ira', 'retirement', 60000, 100), account('mortgage', 'loan', -50000, 20), account('card', 'credit', -900, -3)] } }) });
   if (!sent.ok) throw new Error(`import answered ${sent.status}`);
   browser = await chromium.launch({ channel: 'chromium' });
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } }), errors = [];
@@ -22,24 +22,34 @@ try {
   await p.goto('http://localhost:4690/');
   await p.evaluate(() => { localStorage.setItem('figures', 'amounts'); }); await p.reload();
   await p.getByRole('button', { name: 'By type' }).click();
-  const key = (k) => p.locator(`#nw-legend [data-key="${k}"]`), lines = () => p.locator('#chart svg path[fill="none"]').count(), top = () => p.locator('#chart svg text[text-anchor="end"]').first().evaluate((t) => [...t.parentNode.querySelectorAll('text[text-anchor="end"]')].map((x) => x.textContent));
+  const key = (k) => p.locator(`#nw-legend [data-key="${k}"]`), lines = () => p.locator('#chart svg path[fill="none"]').count(), top = () => p.locator('#chart svg text[text-anchor="end"]').first().evaluate((t) => [...t.parentNode.querySelectorAll('text[text-anchor="end"]')].map((x) => x.textContent).filter((x) => !/^[A-Z][a-z]{2} \d/.test(x)));
   const shot = (name) => process.argv[2] && p.locator('#chart').locator('xpath=..').screenshot({ path: path.join(process.argv[2], `${name}.png`) });
   await key('net').waitFor(); await shot('nw-all');
   const before = await lines(), scale = await top();
-  check('four kinds and the total are drawn', before === 5, before);
+  check('five kinds and the total are drawn', before === 6, before);
   await key('investments').click();
-  check('a click hides one', await lines() === 4 && await key('investments').getAttribute('aria-pressed') === 'false', await lines());
+  check('a click hides one', await lines() === 5 && await key('investments').getAttribute('aria-pressed') === 'false', await lines());
   await key('net').click(); await shot('nw-some');
   check('the scale fits what is left', JSON.stringify(await top()) !== JSON.stringify(scale), [scale, await top()]);
   const box = await p.locator('#chart svg').boundingBox(); await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const tip = await p.locator('.viztip').innerText();
   check('the tooltip lists only what is shown, with its total', /Cash/.test(tip) && /Total shown/.test(tip) && !/Investments|Net worth/.test(tip), tip);
   await p.reload(); await key('net').waitFor();
-  check('the choice is remembered', await key('investments').getAttribute('aria-pressed') === 'false' && await lines() === 3, await lines());
-  for (const k of ['cash', 'retirement', 'debt']) await key(k).click();
+  check('the choice is remembered', await key('investments').getAttribute('aria-pressed') === 'false' && await lines() === 4, await lines());
+  for (const k of ['cash', 'retirement', 'cards']) await key(k).click();
   check('the last one cannot be hidden', await lines() === 1, await lines());
-  for (const k of ['investments', 'net', 'cash', 'retirement', 'debt']) if (await key(k).getAttribute('aria-pressed') === 'false') await key(k).click();
-  check('and all of them come back', await lines() === 5, await lines());
+  for (const k of ['investments', 'net', 'cash', 'retirement', 'cards']) if (await key(k).getAttribute('aria-pressed') === 'false') await key(k).click();
+  check('and all of them come back', await lines() === 6, await lines());
+  // One thing on its own must fill the chart, however slowly it moves: the mortgage falls by about 2% here.
+  const spread = () => p.locator('#chart svg path[fill="none"]').first().evaluate((e) => e.getBBox().height / e.ownerSVGElement.getBoundingClientRect().height);
+  await key('loans').dblclick(); await shot('nw-mortgage');
+  check('a double click shows only that one', await lines() === 1 && await key('loans').getAttribute('aria-pressed') === 'true', await lines());
+  check('alone, its movement fills the chart', await spread() > 0.4, await spread());
+  const marks = await top();
+  check('its scale labels all differ', new Set(marks).size === marks.length && marks.every((t) => t.startsWith('$')), marks);
+  await p.evaluate(() => localStorage.setItem('figures', 'shares')); await p.reload(); await key('net').waitFor(); await shot('nw-mortgage-percent');
+  const shares = await top();
+  check('without amounts, the scale is the change in percent', shares.every((t) => /%$/.test(t)) && new Set(shares).size === shares.length && shares.some((t) => t.startsWith('−')), shares);
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');

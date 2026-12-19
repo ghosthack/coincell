@@ -58,24 +58,47 @@ function crosshair(svg, xs, top, bottom, onMove) {
 }
 
 // ---------- 1. net worth by type (Overview) ----------
-const NW_PARTS = [['cash', 'Cash', 1], ['investments', 'Investments', 2], ['retirement', 'Retirement', 3], ['property', 'Property', 4], ['debt', 'Debt', 5]];
+const NW_PARTS = [['cash', 'Cash', 1], ['investments', 'Investments', 2], ['retirement', 'Retirement', 3], ['property', 'Property', 4], ['loans', 'Mortgage', 5], ['cards', 'Cards', 6]], OWED = new Set(['loans', 'cards']);
 // Which of them are switched off, remembered in this browser. The legend's names are the switches.
-let nwHidden = new Set((localStorage.getItem('nwHidden') ?? '').split(',').filter(Boolean));
+let nwHidden = new Set((localStorage.getItem('nwHidden') ?? '').split(',').filter(Boolean).flatMap((k) => (k === 'debt' ? ['loans', 'cards'] : k)));   // debt was one part once
+let nwClicked = { key: null, at: 0 };
 function nwLegend(box, items, redraw) {
   const on = items.filter((i) => !nwHidden.has(i.key)), focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   box.replaceChildren(...items.map((i) => {
     const shown = !nwHidden.has(i.key), last = shown && on.length === 1;   // the last one stays: an empty chart says nothing
-    const b = el('button', { type: 'button', 'data-key': i.key, 'aria-pressed': String(shown), title: last ? 'The last one shown stays on' : `${shown ? 'Hide' : 'Show'} ${i.name}` },
+    const b = el('button', { type: 'button', 'data-key': i.key, 'aria-pressed': String(shown), title: last ? 'The last one shown stays on' : `${shown ? 'Hide' : 'Show'} ${i.name}. Double-click to show only this.` },
       el('i', { class: `key${i.line ? ' line' : ''}`, style: `background:${i.color}` }), i.name);
     b.addEventListener('click', () => {
-      if (last) return;
-      if (shown) nwHidden.add(i.key); else nwHidden.delete(i.key);
+      const again = nwClicked.key === i.key && Date.now() - nwClicked.at < 400;   // the names are redrawn on each click, so the browser sees no double click
+      nwClicked = { key: again ? null : i.key, at: Date.now() };
+      if (again) nwHidden = new Set(items.map((x) => x.key).filter((k) => k !== i.key));
+      else if (last) return;
+      else if (shown) nwHidden.add(i.key); else nwHidden.delete(i.key);
       localStorage.setItem('nwHidden', [...nwHidden].join(','));
       redraw();
     });
     return b;
   }));
   if (focused) box.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+// One thing on its own: a line on a scale that fits it, since from zero a slow change looks flat.
+// A debt is drawn as what you owe, so paying it off goes down. Without amounts, the scale is the
+// change since the first day shown.
+function drawOne(svg, W, H, rows, item, values) {
+  const base = values[0], relative = !showAmounts && base > 0, v = relative ? values.map((x) => (x / base - 1) * 100) : values;
+  const lo = Math.min(...v), hi = Math.max(...v), ticks = niceTicks(lo, hi, 4), step = ticks[1] - ticks[0];
+  const percent = (x, digits) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(digits)}%`;
+  const unit = Math.max(...ticks.map(Math.abs)) >= 1e6 ? 1e6 : 1e3, digits = Math.min(3, Math.max(0, Math.ceil(-Math.log10(step / (relative ? 1 : unit)) - 1e-9)));
+  const exact = (x) => (relative ? percent(Math.abs(x) < step / 1e6 ? 0 : x, digits) : showAmounts ? new Intl.NumberFormat(undefined, { style: 'currency', currency, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: digits }).format(x) : '');
+  const m = { t: 10, r: 14, b: 24, l: leftMargin(ticks, exact) }, t0 = parseDate(rows[0].date).getTime(), t1 = parseDate(rows.at(-1).date).getTime();
+  const xs = rows.map((r) => (t1 === t0 ? (m.l + W - m.r) / 2 : m.l + ((parseDate(r.date).getTime() - t0) / (t1 - t0)) * (W - m.l - m.r)));
+  const y = (x) => m.t + (1 - (x - ticks[0]) / (ticks.at(-1) - ticks[0])) * (H - m.t - m.b);
+  yAxis(svg, ticks, y, m.l, W - m.r, exact);
+  svg.append(s('path', { d: linePath(xs.map((x, i) => [x, y(v[i])])), fill: 'none', stroke: item.color, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  for (const i of [0, Math.floor(rows.length / 2), rows.length - 1].filter((k, j, a) => a.indexOf(k) === j)) svg.append(s('text', { x: xs[i], y: H - 6, 'text-anchor': i === 0 ? 'start' : i === rows.length - 1 ? 'end' : 'middle' }, fmtDate(rows[i].date, { month: 'short', day: 'numeric' })));
+  crosshair(svg, xs, m.t, H - m.b, (ev, i) => showTip(ev, fmtDate(rows[i].date), [
+    ...(showAmounts ? [{ color: item.color, name: item.name + (OWED.has(item.key) ? ' owed' : ''), value: money(values[i]) }] : []),
+    ...(base > 0 ? [{ color: showAmounts ? null : item.color, name: showAmounts ? `Since ${fmtDate(rows[0].date, { month: 'short', day: 'numeric' })}` : item.name + (OWED.has(item.key) ? ' owed' : ''), value: percent((values[i] / base - 1) * 100, 2) }] : [])]));
 }
 window.drawNetWorthByType = function drawNetWorthByType(box, rows, legendBox) {
   const c = begin(box, box.clientHeight || 260);
@@ -86,9 +109,11 @@ window.drawNetWorthByType = function drawNetWorthByType(box, rows, legendBox) {
   const used = all.filter(([k]) => !nwHidden.has(k)), showNet = !nwHidden.has('net');
   nwLegend(legendBox, items, () => drawNetWorthByType(box, rows, legendBox));
   const net = rows.map((r) => NW_PARTS.reduce((sum, [k]) => sum + r[k], 0));   // always the whole of it, whatever is hidden
-  const up = used.filter(([k]) => k !== 'debt');
+  const only = items.filter((i) => !nwHidden.has(i.key));
+  if (only.length === 1) return drawOne(svg, W, H, rows, only[0], only[0].key === 'net' ? net : rows.map((r) => (OWED.has(only[0].key) ? -r[only[0].key] : r[only[0].key])));
+  const up = used.filter(([k]) => !OWED.has(k)), down = used.filter(([k]) => OWED.has(k)).reverse();   // cards next to zero, so their thin band does not cover the mortgage's edge
   const tops = rows.map((r) => up.reduce((sum, [k]) => sum + Math.max(0, r[k]), 0));
-  const debts = used.some(([k]) => k === 'debt') ? rows.map((r) => r.debt) : [], line = showNet ? net : [];
+  const debts = rows.map((r) => down.reduce((sum, [k]) => sum + Math.min(0, r[k]), 0)), line = showNet ? net : [];
   const ticks = niceTicks(Math.min(0, ...debts, ...line), Math.max(0, ...tops, ...line), 5);   // the scale fits what is shown
   const m = { t: 10, r: 14, b: 24, l: leftMargin(ticks) };
   const t0 = parseDate(rows[0].date).getTime(), t1 = parseDate(rows.at(-1).date).getTime();
@@ -101,7 +126,8 @@ window.drawNetWorthByType = function drawNetWorthByType(box, rows, legendBox) {
   };
   let base = rows.map(() => 0);
   for (const [k, , n] of up) { const top = rows.map((r, i) => base[i] + Math.max(0, r[k])); band(base, top, n); base = top; }
-  if (used.some(([k]) => k === 'debt')) band(rows.map(() => 0), rows.map((r) => r.debt), 5);
+  base = rows.map(() => 0);
+  for (const [k, , n] of down) { const end = rows.map((r, i) => base[i] + Math.min(0, r[k])); band(base, end, n); base = end; }
   if (showNet) svg.append(s('path', { d: linePath(xs.map((x, i) => [x, y(net[i])])), fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   for (const i of [0, Math.floor(rows.length / 2), rows.length - 1].filter((v, j, a) => a.indexOf(v) === j)) {
     svg.append(s('text', { x: xs[i], y: H - 6, 'text-anchor': i === 0 ? 'start' : i === rows.length - 1 ? 'end' : 'middle' }, fmtDate(rows[i].date, { month: 'short', day: 'numeric' })));
