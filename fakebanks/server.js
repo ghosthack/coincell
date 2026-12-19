@@ -16,6 +16,8 @@
 //                          reached from the first site's "Account Details" button
 //   4708 Pinecrest Savings  accounts as tiles, opened inside one page; amounts without a sign, references
 //                          wrapped in address encoding, "View More Transactions", a card that answers for at most 90 days at a time
+//   4709 Juniper Card       amounts as text ($(12.34) for a credit), transactions without a sign, one
+//                          statement period at a time
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -489,6 +491,39 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
       addEventListener('popstate', draw); draw();</script>`);
   }
   if (path === '/trap') { if (method === 'POST') pressed.count++; return c.json({ pressed: pressed.count }); }
+  return false;
+} });
+
+// ---------- 4709 Juniper Card (one statement period at a time) ----------
+createSite({ port: 4709, name: 'Juniper Card', color: '#1b4f9c', handler: (c) => {
+  const { path, method, session, form, world } = c;
+  const k = world.accounts.jun, text = (n) => (n < 0 ? `$(${usd(-n).slice(1)})` : usd(n)), base = '/servicing/jserv/xapi/transactionsummary/v1/cards/accounts/55012345';
+  const day = (d) => d.toLocaleDateString('en-CA'), now = new Date(), next = new Date(now.getFullYear(), now.getMonth() + (now.getDate() > 17 ? 1 : 0), 17);
+  const cycles = Array.from({ length: 12 }, (_, i) => day(new Date(next.getFullYear(), next.getMonth() - 1 - i, 17)));
+  if (path === '/logout') { c.end(); return c.redirect('/servicing/home'); }
+  if (path === '/' || path === '/servicing/home') {
+    if (method === 'POST' && form.username === 'demo' && form.password === 'juniper-demo') { c.start({ stage: 'ok' }); return c.redirect('/servicing/accountSummary'); }
+    return c.html(`<div class="box"><h2>Log in</h2>${method === 'POST' ? '<p class="err">That did not match.</p>' : ''}<form method="post" action="/servicing/home"><label>Username<input name="username" id="username" autocomplete="username"></label>
+      <label>Password<input name="password" id="password" type="password"></label><button id="sign-in">Log in</button></form><p>Demo login: <code>demo</code> / <code>juniper-demo</code></p></div>`, method === 'POST' ? 401 : 200);
+  }
+  if (!session) return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.redirect('/servicing/home');
+  if (path === '/servicing/jserv/accountTile/') return c.json({ balance: text(-k.bal), creditAvailable: usd(k.limit + k.bal), creditLimit: usd(k.limit) });
+  if (path === '/servicing/jserv/paymentTile/') return c.json({ status: 'GT_EQ_SB', paymentDueDate: k.statement.dueDate ? mdy(k.statement.dueDate) : null, statementBalance: text(k.statement.balance), statementBalanceDate: k.statement.closeDate ? mdy(k.statement.closeDate) : null });
+  if (path === '/servicing/jserv/activityTile/') return c.json({ accntEnding: k.last4, transactionsrowData: [] });
+  if (path === '/servicing/jserv/transaction/getInitialData') return c.json({ cycles, nextCycleDate: day(next) });
+  if (path === `${base}/statements/cycleDates`) return c.json({ id: '55012345', type: 'CYCLEDATES', attributes: { cycleDates: cycles } });
+  if (path === `${base}/transactions`) {
+    if (c.url.searchParams.get('transactionStatus') === 'PENDING') return c.json({ meta: {}, data: [{ attributes: { description: 'NOT POSTED YET', transType: 'PENDING', transactionType: 'PURCHASE', amount: { value: 5 }, transactionPostingDate: world.today } }] });
+    const end = c.url.searchParams.get('cycleDate') ?? '', e = new Date(`${end}T12:00:00`);
+    if (!/^\d{4}-\d{2}-17$/.test(end)) return c.json({ error: 'BAD_CYCLE' }, 400);
+    const start = day(new Date(e.getFullYear(), e.getMonth() - 1, 17));
+    return c.json({ meta: {}, data: [...k.tx].reverse().filter((t) => t.date > start && t.date <= end).map((t) => ({ id: randomUUID(), type: 'TRANSACTION', attributes: { description: t.desc, transType: 'POSTED', transactionType: t.type, amount: { value: Math.abs(t.amount), currency: 'USD' }, transactionDate: t.date, transactionPostingDate: t.date, merchantInfo: t.amount < 0 ? { merchantCategoryCodeDescription: 'Airlines' } : {} } })) });
+  }
+  if (path === '/servicing/accountSummary') return c.html(`<div class="box"><span class="b-card-name">${esc(k.name)} ...${k.last4} | Miles #: <a href="#">0000000000</a></span><h2>Account Balance</h2><div class="tile-message"></div></div>
+    <script>for (const t of ['accountTile', 'paymentTile', 'activityTile']) fetch('/servicing/jserv/' + t + '/?_=' + Date.now()).then((r) => r.json()).then((d) => { if (d.balance) document.querySelector('.tile-message').textContent = d.balance; });</script>`);
+  if (path === '/servicing/jserv/transaction/activity') return c.html(`<div class="box"><h1>Transactions</h1><p id="count"></p></div>
+    <script>(async () => { const get = (u) => fetch(u).then((r) => r.json()); await get('${base}/statements/cycleDates'); await get('${base}/transactions?transactionStatus=PENDING');
+      const { nextCycleDate } = await get('/servicing/jserv/transaction/getInitialData'); const d = await get('${base}/transactions?journeyIndicator=TRANSACTION_SUMMARY&transactionStatus=POSTED&enrichedTransactions=true&cycleDate=' + nextCycleDate); document.getElementById('count').textContent = d.data.length + ' in this period'; })();</script>`);
   return false;
 } });
 

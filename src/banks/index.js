@@ -6,18 +6,20 @@ import ally from './ally.js';
 import newrez from './newrez.js';
 import citi from './citi.js';
 import capitalone from './capitalone.js';
+import barclays from './barclays.js';
 import harborline from './demo/harborline.js';
 import kestrel from './demo/kestrel.js';
 import copperleaf from './demo/copperleaf.js';
 import meridian from './demo/meridian.js';
 import lakeshore from './demo/lakeshore.js';
 import pinecrest from './demo/pinecrest.js';
+import juniper from './demo/juniper.js';
 
 // Your real institutions. Copy mybank.js for each one, fill it in, import it and add it here.
-const REAL = [fidelity, chase, ally, citi, capitalone, newrez, manual];
+const REAL = [fidelity, chase, ally, citi, capitalone, barclays, newrez, manual];
 
 // The made-up institutions served by fakebanks/, used only in demo mode.
-const DEMO_BANKS = [harborline, kestrel, copperleaf, meridian, lakeshore, pinecrest, manual];
+const DEMO_BANKS = [harborline, kestrel, copperleaf, meridian, lakeshore, pinecrest, juniper, manual];
 
 export const BANKS = DEMO ? DEMO_BANKS : REAL;
 export const getBank = (id) => BANKS.find((b) => b.id === id);

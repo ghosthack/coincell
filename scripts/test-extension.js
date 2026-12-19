@@ -47,21 +47,22 @@ try {
     4703: async (t) => { await t.fill('input[name="userId"]', 'demo'); await t.locator('input[name="passcode"]').pressSequentially('copper-demo'); await t.click('button[type="submit"]'); await t.check('input[value="push"]'); await t.click('#device-next'); await t.click('#send-push'); await t.click('#not-now', { timeout: 20_000 }); await t.waitForSelector('[data-field="current-balance"]'); },
     4704: async (t) => { await t.locator('#username').pressSequentially('demo'); await t.click('#next'); await t.fill('#password', 'meridian-demo'); await t.click('#log-in'); await t.fill('#code', await t.locator('#demo-code').innerText()); await t.click('#verify'); await t.waitForSelector('#portfolio'); },
     4708: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'pinecrest-demo'); await t.click('#sign-in'); await t.waitForSelector('.account-tile'); },
+    4709: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'juniper-demo'); await t.click('#sign-in'); await t.waitForSelector('.b-card-name'); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
   for (const [port, login] of Object.entries(logins)) {
     const t = tabs[port] = await context.newPage();
-    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in' }[port] ?? 'login'}`);
+    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home' }[port] ?? 'login'}`);
     await login(t);
   }
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
-  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 6, null, { timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 7, null, { timeout: 60_000 });
   const sent = await results(p);
   for (const line of sent) console.log('send all    ->', line);
-  if (sent.length !== 6 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
+  if (sent.length !== 7 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
@@ -82,7 +83,7 @@ try {
   await dash('/api/refresh', { bank: 'all' });
   let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress));
   console.log('refresh all ->', states(st));
-  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 6 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all six sites through the extension');
+  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 7 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all seven sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
 
   // Logged out of one site: it is reported as needing a login, with the login page left open ...
@@ -106,7 +107,7 @@ try {
   //   takes keys, one at a time) asks for the username and password on separate pages and then
   //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
   //   security question, which nothing here can answer.
-  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo' };
+  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo' };
   const one = (s, id) => s.institutions.find((i) => i.id === id);
   const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
   for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });   // Kestrel wants an authenticator code: coincell is given the setup key and makes the codes
@@ -147,7 +148,7 @@ try {
   const harborNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '';
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
   else console.log('promotion   -> harborline landed on a promotion after signing in, and coincell went on to the accounts');
-  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);
 

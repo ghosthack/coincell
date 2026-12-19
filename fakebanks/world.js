@@ -40,6 +40,7 @@ export function buildWorld(now = new Date()) {
     brk: inv('Individual Brokerage', 'BROKERAGE', 'Z31-553318', 120.5, { VTI: { sh: 60, cost: 15900 }, VXUS: { sh: 120, cost: 7900 }, AAPL: { sh: 25, cost: 4100 } }),
     ira: inv('Roth IRA', 'ROTH_IRA', 'R18-220764', 35.1, { VTI: { sh: 40, cost: 10300 }, BND: { sh: 90, cost: 6700 } }),
     mtg: { inst: 'lakeshore', name: 'Home Mortgage', number: '0044871236', bal: -291400, rate: 0.0625, pi: 1970.3, escrow: 420, escrowBal: 1900, tx: [], nextDue: null },
+    jun: card('juniper', 'Juniper Miles', '3390', -75.5, 6000),
     pin: bank('pinecrest', 'Pinecrest Performance Savings', '6604', 9000),          // shared by the household
     pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
@@ -118,6 +119,12 @@ export function buildWorld(now = new Date()) {
       // This issuer credits the payment at once; the bank shows it leaving three days later.
       if (due > 0) { post('cop', date, 'ONLINE PAYMENT, THANK YOU', due, 'Payment'); schedule(d, 3, (dt) => post('chk', dt, 'COPPERLEAF CARD PYMT', -due, 'ACH')); }
     }
+    if (dom === 22) {   // another issuer that credits the payment before the bank shows it
+      const due = A.jun.statement.remaining;
+      if (due > 0) { post('jun', date, 'PAYMENT RECEIVED', due, 'CREDIT'); schedule(d, 2, (dt) => post('chk', dt, 'JUNIPER CARD PYMT', -due, 'ACH')); }
+    }
+    if (dom === 6 || dom === 19) post('jun', date, dom === 6 ? 'EXAMPLE AIR TICKETS' : 'IN-FLIGHT SNACKS', -cents(dom === 6 ? 140 + dom * 3.1 + d.getMonth() : 11.25), 'PURCHASE');
+    if (date === '2026-09-24') { post('jun', date, 'IN-FLIGHT SNACKS', -8, 'PURCHASE'); post('jun', date, 'IN-FLIGHT SNACKS', -8, 'PURCHASE'); post('jun', date, 'EXAMPLE AIR REFUND', 31.4, 'CREDIT'); }
     if (r() < 0.06) post('chk', date, 'ATM WITHDRAWAL 3RD & MAIN', -60, 'ATM');
 
     // Subscriptions on the Kestrel card: one raises its price, one is new, one was cancelled.
@@ -140,6 +147,7 @@ export function buildWorld(now = new Date()) {
     if (dom === dim) post('sav', date, 'INTEREST PAYMENT', cents((A.sav.bal * 0.041) / 12), 'Interest');
     const close = (c, dueDate) => { c.statement = { balance: cents(-c.bal), remaining: cents(Math.max(0, -c.bal)), closeDate: date, dueDate }; };
     if (dom === 20) close(A.kes, iso(new Date(d.getFullYear(), d.getMonth() + 1, 15)));
+    if (dom === 17) close(A.jun, iso(new Date(d.getFullYear(), d.getMonth() + 1, 14)));
     if (dom === 5) close(A.cop, iso(new Date(d.getFullYear(), d.getMonth(), 30)));
     for (const key of ['brk', 'ira', 'k401']) A[key].hist.push({ date, value: value(A[key], day) });
   }

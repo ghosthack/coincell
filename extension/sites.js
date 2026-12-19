@@ -12,6 +12,7 @@ import ally from './sites/ally.js';
 import newrezServicing from './sites/newrez-servicing.js';
 import citi from './sites/citi.js';
 import capitalone from './sites/capitalone.js';
+import barclays from './sites/barclays.js';
 
 export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:4680' };
 
@@ -43,6 +44,9 @@ export const SITES = [
   { id: 'capitalone', name: 'Capital One', match: /^https:\/\/myaccounts\.capitalone\.com\//, capture: capitalone, target: 'real',
     home: 'https://myaccounts.capitalone.com/accountSummary', loggedIn: /^https:\/\/myaccounts\.capitalone\.com\/accountSummary/,
     signIn: /^https:\/\/verified\.capitalone\.com\//, code: sender('capitalone.com'), allow: ['https://verified.capitalone.com/*'] },
+  { id: 'barclays', name: 'Barclays US', match: /^https:\/\/www\.barclaycardus\.com\//, capture: barclays, target: 'real',
+    home: 'https://www.barclaycardus.com/servicing/accountSummary', loggedIn: /^https:\/\/www\.barclaycardus\.com\/servicing\/accountSummary/,
+    signIn: /^https:\/\/(www|cards)\.barclaycardus\.com\//, code: { from: /@([a-z0-9-]+\.)*(barclaycardus|barclaysus|barclays)\.com$/i }, allow: ['https://cards.barclaycardus.com/*'] },
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
     home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
@@ -68,6 +72,9 @@ export const SITES = [
   { id: 'pinecrest', name: 'Pinecrest Savings (demo)', match: /^http:\/\/localhost:4708\//, capture: capitalone, target: 'demo',   // the same reader as Capital One, on a copy of its layout
     home: 'http://localhost:4708/accountSummary', loggedIn: /^http:\/\/localhost:4708\/accountSummary/,
     signIn: /^http:\/\/localhost:4708\/sign-in/ },
+  { id: 'juniper', name: 'Juniper Card (demo)', match: /^http:\/\/localhost:4709\//, capture: barclays, target: 'demo',   // the same reader as Barclays, on a copy of its layout
+    home: 'http://localhost:4709/servicing/accountSummary', loggedIn: /^http:\/\/localhost:4709\/servicing\/accountSummary/,
+    signIn: /^http:\/\/localhost:4709\/servicing\/home/ },
 ];
 
 // (Lakeshore's second site is listed with it above; see `follow`.)
