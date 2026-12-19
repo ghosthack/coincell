@@ -237,8 +237,9 @@ const TRADES = new Set(['Buy', 'Sell', 'Dividend', 'Interest', 'Fee', 'Tax']); /
  * payment leaving checking and arriving on the card, a transfer to savings, a
  * deposit to the broker. A pair is the same amount to the cent, in different
  * accounts, with the arrival from 1 day before to 4 days after the departure.
- * Card issuers often credit a payment days before the bank shows it leaving, so
- * a payment from a bank account to a card may arrive up to 5 days early.
+ * Card issuers and lenders often credit a payment days before the bank shows it
+ * leaving (a loan payment due on a Saturday, say), so a payment from a bank
+ * account to a card or a loan may arrive up to 5 days early.
  * When several payments of the same amount could claim one arrival (rent and a
  * mortgage payment of equal size on the same day), the one whose description
  * names the other institution or account number wins.
@@ -265,7 +266,7 @@ export function linkTransfers() {
       for (const inn of arrivals.get(Math.round(-out.amount * 100)) ?? []) {
         if (used.has(inn.id) || inn.account_id === out.account_id) continue;
         const gap = Math.round((Date.parse(inn.date) - Date.parse(out.date)) / 86_400_000);
-        const earliest = out.type === 'cash' && inn.type === 'credit' ? -5 : -1;
+        const earliest = out.type === 'cash' && (inn.type === 'credit' || inn.type === 'loan') ? -5 : -1;
         if (gap < earliest || gap > 4) continue;
         if (needHint && !mentions(out, inn) && !mentions(inn, out)) continue;
         if (!best || Math.abs(gap) < Math.abs(best.gap)) best = { inn, gap };

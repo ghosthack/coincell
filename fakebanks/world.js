@@ -74,13 +74,16 @@ export function buildWorld(now = new Date()) {
     if (dom === 1) post('chk', date, 'PINEWOOD APARTMENTS RENT', -1450, 'ACH'); // rents where they live, owns another property
     if (dom === 1) { // mortgage: one debit from checking, split by the servicer into principal, interest and escrow
       const m = A.mtg, total = cents(m.pi + m.escrow);
-      post(date < '2026-11-01' ? 'chk' : 'pin', date, 'LAKESHORE HOME LOANS MTG PYMT', -total, 'ACH');   // the mortgage payment was moved to another bank in November
+      const weekend = d.getDay() === 0 || d.getDay() === 6, from = date < '2026-11-01' ? 'chk' : 'pin';   // the payment was moved to another bank in November
+      const debit = (dt) => post(from, dt, 'LAKESHORE HOME LOANS MTG PYMT', -total, 'ACH');
+      if (weekend) schedule(d, 2, debit); else debit(date);   // on a weekend the lender credits it at once, and the bank shows it two days later
       m.nextDue = iso(new Date(d.getFullYear(), d.getMonth() + 1, 1));
-      schedule(d, 1, (dt) => {
+      const credit = (dt) => {
         const interest = cents((-m.bal * m.rate) / 12), principal = cents(m.pi - interest);
         m.bal = cents(m.bal + principal); m.escrowBal = cents(m.escrowBal + m.escrow);
         m.tx.push({ id: `PMT${String(m.tx.length + 1).padStart(4, '0')}`, date: dt, total, principal, interest, escrow: m.escrow, balanceAfter: -m.bal });
-      });
+      };
+      if (weekend) credit(date); else schedule(d, 1, credit);
     }
     if (dom === 6) { post('chk', date, 'Transfer to Pinecrest ••6604', -600, 'Transfer'); schedule(d, 1, (dt) => post('pin', dt, 'Transfer from Harborline ••4471', 600, 'Transfer')); }
     if (dom === 9) post('pin', date, 'DEPOSIT J SAMPLE PAYROLL', 1800, 'Deposit');
