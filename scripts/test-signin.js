@@ -29,11 +29,14 @@ try {
   const one = (st, id) => st.institutions.find((i) => i.id === id);
   check((await until((s) => s.extension, 45_000)).extension, 'the extension is connected');
   for (const id of ['juniper', 'pinecrest']) await dash('/api/logins', { site: id, username: 'demo', password: `${id}-demo` });
+  const asked = Date.now();
   for (const id of ['juniper', 'pinecrest']) await dash('/api/refresh', { bank: id });   // the second is asked for while the first is still going
   const st = await until((s) => ['juniper', 'pinecrest'].every((id) => ['done', 'failed', 'needs-login'].includes(one(s, id).progress?.state)), 150_000);
   const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l).has) : []; };
+  const firstSeen = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? Math.round((Date.parse(JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]).at) - asked) / 1000) : Infinity; };
   for (const id of ['juniper', 'pinecrest']) { check(one(st, id).progress?.state === 'done', `${id} was signed in to and read: ${one(st, id).progress?.message}`); console.log(`     ${id} steps: ${notes(id).map((n) => n.slice(0, 60)).join(' > ')}`); }
   check(notes('juniper').includes('code') && !notes('juniper').some((n) => /again/.test(n)), 'juniper: waited on the code page for the emailed code, and entered it once');
+  check(firstSeen('juniper') <= 18, `juniper: the sign-in form was noticed without waiting out the whole time allowed for data (${firstSeen('juniper')} s)`);
   check(notes('pinecrest').some((n) => /after choosing push/.test(n)) && !notes('pinecrest').some((n) => /home page/.test(n)), 'pinecrest: stayed on the page while the approval was pending');
   check(st.institutions.every((i) => ['juniper', 'pinecrest'].includes(i.id) || (!i.progress && !i.last)), 'no other institution was touched');
 } finally {

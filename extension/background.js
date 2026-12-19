@@ -1,6 +1,6 @@
 // Runs the site scripts in your tabs and hands what they collect to coincell on this computer.
 import { SITES, TARGETS, siteFor, targetFor, wholeSite } from './sites.js';
-import { signIn, describe, midway } from './signin.js';
+import { signIn, describe, midway, asksToSignIn } from './signin.js';
 
 async function post(base, path, body) {
   let res;
@@ -78,7 +78,8 @@ async function readByCapture(tab, site, log) {
       else await chrome.tabs.update(tab.id, { url: origin + step.go });
       if (step.reload) await chrome.tabs.reload(tab.id);   // a change after the # alone does not load the page afresh
       const patterns = step.waitFor.map((r) => r.source), deadline = Date.now() + (step.timeout ?? 40_000);
-      let onLoginPage = 0, timedOut = false;
+      const started = Date.now();
+      let onLoginPage = 0, formSeen = 0, timedOut = false;
       for (;;) {
         await sleep(400);
         const now = await chrome.tabs.get(tab.id);
@@ -88,8 +89,11 @@ async function readByCapture(tab, site, log) {
         if (onLoginPage >= 10) throw new Error(LOGIN_FIRST);
         const have = await inPage(tab.id, (ps) => ps.map((p) => (window.__coincellCapture ?? []).some((e) => new RegExp(p).test(e.url) && e.status < 400)), [patterns]).catch(() => null);
         if (have?.every(Boolean)) break;   // null while the page is still loading
-        if (Date.now() > deadline) {
-          if (step.optional) { timedOut = true; break; }   // one account's page not loading should not lose the rest
+        // No data after ten seconds, and a sign-in form on the page: you are logged out, whatever the
+        // address says. Without a form it is only a slow page, and gets the full time.
+        formSeen = Date.now() - started > 10_000 && await asksToSignIn(site, tab) ? formSeen + 1 : 0;
+        if (Date.now() > deadline || formSeen >= 2) {
+          if (step.optional && !formSeen) { timedOut = true; break; }   // one account's page not loading should not lose the rest
           throw new Error(`${site.name} did not load its data${step.go ? ` on ${step.go}` : ''}. Is the page showing an error or a prompt?`);
         }
       }

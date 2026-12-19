@@ -430,6 +430,13 @@ export async function describe(site) {
   return tabs.length;
 }
 
+/** Does this tab show a sign-in form, or a later step of signing in, on one of the site's own pages? */
+export async function asksToSignIn(site, tab) {
+  if (!site.signIn) return false;
+  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', {}] }).catch(() => []);
+  return frames.some((f) => site.signIn.test(f.result?.url ?? '') && /^(password|code|choose|push)$/.test(f.result?.has ?? ''));
+}
+
 /** Is this tab part-way through a sign-in, past the password (choosing how to get a code, or waiting for one)? */
 export async function midway(tab) {
   const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', {}] }).catch(() => []);
