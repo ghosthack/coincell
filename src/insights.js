@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, DEMO, today } from './paths.js';
-import { getAccounts, getHoldings, getNetWorth, allTransactions } from './db.js';
+import { getAccounts, getHoldings, getNetWorth, allTransactions, brokerageAsBank, ownMove } from './db.js';
 
 const DAY = 86_400_000;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -31,11 +31,12 @@ export const merchant = (desc) => desc.toUpperCase().replace(/,.*$/, '').replace
 /**
  * What a transaction means for the household as a whole. Moves between own
  * accounts are nothing; a mortgage payment is spending except for its principal;
- * money arriving in a retirement or investment account from outside (payroll
- * deductions, employer match) is a contribution.
+ * money arriving in a retirement account, or through a plan at work, from outside
+ * (payroll deductions, employer match) is a contribution. A brokerage account that
+ * you are paid into, or pay bills from, counts like a bank account.
  */
 function classify(t) {
-  if (liquid(t.account_type)) {
+  if (liquid(t.account_type) || brokerageAsBank(t, t.account_type)) {
     if (!t.transfer_id) return t.amount > 0 ? { income: t.amount } : { spending: -t.amount };
     if (t.amount < 0 && t.other_type === 'loan') {
       const principal = Math.min(t.other_principal ?? -t.amount, -t.amount);
@@ -43,7 +44,7 @@ function classify(t) {
     }
     return {};
   }
-  if ((t.account_type === 'investment' || t.account_type === 'retirement') && !t.transfer_id && t.amount > 0 && /^(Contribution|Deposit)$/.test(t.category ?? '')) return { contribution: t.amount };
+  if ((t.account_type === 'investment' || t.account_type === 'retirement') && !t.transfer_id && !ownMove(t) && t.amount > 0 && /^(Contribution|Deposit)$/.test(t.category ?? '')) return { contribution: t.amount };
   return {};
 }
 
@@ -135,7 +136,7 @@ function spending(txns, cfg) {
     if (!c.spending) continue;
     items.push(c.loanCost
       ? { date: t.date, amount: c.spending, category: 'Housing', merchant: 'MORTGAGE INTEREST & ESCROW' }
-      : { date: t.date, amount: c.spending, category: rules.find((r) => r.re.test(t.description))?.category ?? t.category ?? 'Other', merchant: merchant(t.description) });
+      : { date: t.date, amount: c.spending, category: rules.find((r) => r.re.test(t.description))?.category ?? (t.account_type === 'investment' ? null : t.category) ?? 'Other', merchant: merchant(t.description) });
   }
   const now = today(), d30 = addDays(now, -30), d60 = addDays(now, -60), d90 = addDays(now, -90);
   const cats = new Map();
@@ -320,7 +321,7 @@ function spendItems(txns, cfg) {
     const c = classify(t);
     if (!c.spending) continue;
     items.push({ date: t.date, amount: c.spending, merchant: c.loanCost ? 'MORTGAGE INTEREST & ESCROW' : merchant(t.description),
-      category: c.loanCost ? 'Housing' : rules.find((r) => r.re.test(t.description))?.category ?? t.category ?? 'Other' });   // your rules, then the bank's own category
+      category: c.loanCost ? 'Housing' : rules.find((r) => r.re.test(t.description))?.category ?? (t.account_type === 'investment' ? null : t.category) ?? 'Other' });   // your rules, then the bank's own category
   }
   return items;
 }
@@ -336,6 +337,7 @@ function moneyFlow(txns, cfg, months) {
     const c = classify(t);
     if (c.income) add(sources, merchant(t.description), c.income);
     if (c.contribution) contributions += c.contribution;
+    if (brokerageAsBank(t, t.account_type)) invested += t.amount;   // a paycheck into the brokerage account stays there; a bill paid from it comes out
     if (c.principal) principal += c.principal;
     if (liquid(t.account_type) && t.transfer_id && t.amount < 0 && (t.other_type === 'investment' || t.other_type === 'retirement')) invested -= t.amount;
   }
@@ -345,8 +347,9 @@ function moneyFlow(txns, cfg, months) {
   let spending = list(spend);
   if (spending.length > 8) spending = [...spending.slice(0, 7), { name: 'Everything else', value: r2(spending.slice(7).reduce((s, x) => s + x.value, 0)) }];
   const income = [...sources.values()].reduce((s, v) => s + v, 0), spent = spending.reduce((s, x) => s + x.value, 0);
+  if (invested < 0) { sources.set('DRAWN FROM INVESTMENTS', -invested); }
   const kept = r2(income - spent - contributions - invested - principal); // change in cash, net of card balances
-  const saving = [{ name: 'Investment accounts', value: contributions }, { name: 'Moved to investments', value: invested }, { name: 'Mortgage principal', value: r2(principal) }, { name: 'Kept in cash', value: Math.max(0, kept) }].filter((x) => x.value > 0);
+  const saving = [{ name: 'Investment accounts', value: contributions }, { name: 'Moved to investments', value: Math.max(0, invested) }, { name: 'Mortgage principal', value: r2(principal) }, { name: 'Kept in cash', value: Math.max(0, kept) }].filter((x) => x.value > 0);
   if (kept < 0) sources.set('DRAWN FROM CASH', -kept);
   return { month, sources: list(sources), spending, saving };
 }

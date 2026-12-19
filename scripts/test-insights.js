@@ -32,6 +32,21 @@ check('coming bill announced, with the shortfall', d.advice.some((a) => a.title 
 check('a yearly card fee is announced without talk of a shortfall', d.advice.some((a) => /ANNUAL FEE/.test(a.text) && a.tone === 'idea' && !/short/.test(a.text)), d.advice.map((a) => a.text));
 check('coming bill is in the upcoming payments', d.runway.events.some((e) => /PROPERTY TAX \(yearly/.test(e.label) && e.amount === -2800), d.runway.events.map((e) => e.label));
 check('equal parts are not called a duplicate charge', !d.anomalies.some((a) => a.kind === 'Possible duplicate'), d.anomalies);
+
+// Paid into a brokerage account, with the mortgage paid from it, and after-tax money moved on inside a retirement plan.
+const tr = (date, description, amount, category) => ({ date, description, amount, category }), m1 = (day) => month(1, day), key = m1(1).slice(0, 7);
+const before = d.months.find((m) => m.month === key);
+saveSnapshot('broker', { accounts: [
+  { id: 'brk', name: 'Brokerage', type: 'investment', balance: 9000, transactions: [tr(m1(5), 'DIRECT DEPOSIT EXAMPLE CO PAYROLL', 3000, 'Deposit'), tr(m1(6), 'DIRECT DEBIT EXAMPLE UTILITY', -70, 'Withdrawal'), tr(m1(7), 'TRANSFERRED FROM VS X12', 400, 'Deposit'), tr(m1(8), 'YOU BOUGHT VTI', -500, 'Buy')] },
+  { id: 'plan', name: 'Plan', type: 'retirement', balance: 5000, transactions: [tr(m1(5), 'CONTRIBUTION', 900, 'Contribution')] },
+  { id: 'roth', name: 'Roth', type: 'retirement', balance: 5000, transactions: [tr(m1(8), 'TRANSFERRED FROM PLAN', 900, 'Deposit')] }] });
+const { getCashflow } = await import('../src/db.js');
+const e = getInsights(), after = e.months.find((m) => m.month === key), cash = getCashflow().find((m) => m.month === key);
+check('a paycheck into a brokerage account is income', after.income - before.income === 3000 && cash.income === 8000, [after.income, before.income, cash.income]);
+check('a bill paid from it is spending', Math.abs(after.spending - before.spending - 70) < 0.01, [after.spending, before.spending]);
+check('money moved on inside a plan is counted once', after.contributions === 900, after.contributions);
+const inn = e.flow.sources.reduce((s, x) => s + x.value, 0), outt = [...e.flow.spending, ...e.flow.saving].reduce((s, x) => s + x.value, 0);
+check('the money flow names the employer and still balances', e.flow.sources.some((x) => /EXAMPLE CO PAYROLL/.test(x.name)) && Math.abs(inn - outt) < 0.02, [e.flow.sources, inn, outt]);
 fs.rmSync(process.env.COINCELL_DATA, { recursive: true, force: true });
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');
 process.exit(bad ? 1 : 0);

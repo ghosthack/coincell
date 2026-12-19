@@ -111,6 +111,7 @@ export function buildWorld(now = new Date()) {
       deposit('k401', date, 420, 'Employee contribution', 'Contribution'); deposit('k401', date, 210, 'Employer match', 'Contribution');
       buy('k401', date, day, 'MTR55', 630);
     }
+    if ((dom === 11 || dom === 26) && date >= '2026-08-01') deposit('brk', date, 800, 'DIRECT DEPOSIT EXAMPLE STUDIO PAYROLL');   // a second job pays straight into the brokerage account
     if (dom === 16) { post('chk', date, 'Transfer to Savings ••9020', -500, 'Transfer'); post('sav', date, 'Transfer from Checking ••4471', 500, 'Transfer'); }
     if (dom === 28) {
       const due = A.cop.statement.remaining;

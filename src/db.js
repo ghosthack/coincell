@@ -281,12 +281,21 @@ export function linkTransfers() {
   return linked;
 }
 
+/**
+ * Some people are paid into a brokerage account and pay bills from it. So money that reaches one from
+ * outside is income like any other, and money that leaves it for outside is spending. Moves between
+ * accounts at the same broker ("transferred from") are neither, even when the other side is not on record.
+ */
+export const ownMove = (t) => /\btransferred (from|to)\b/i.test(t.description ?? '');
+export const brokerageAsBank = (t, type) => type === 'investment' && !ownMove(t)
+  && (t.transfer_id ? t.amount < 0 && t.other_type === 'loan' : t.amount > 0 ? t.category === 'Deposit' : t.category === 'Withdrawal');
+
 /** Month-by-month money in and out of bank and card accounts, with own-account moves separated out. */
 export function getCashflow() {
-  const rows = db.prepare(`SELECT substr(t.date, 1, 7) AS month, t.amount, t.transfer_id, a.type, oa.type AS other_type, o.principal AS other_principal
+  const rows = db.prepare(`SELECT substr(t.date, 1, 7) AS month, t.amount, t.transfer_id, t.category, t.description, a.type, oa.type AS other_type, o.principal AS other_principal
     FROM transactions t JOIN accounts a ON a.id = t.account_id
     LEFT JOIN transactions o ON o.id = t.transfer_id LEFT JOIN accounts oa ON oa.id = o.account_id
-    WHERE a.type IN ('cash', 'credit')`).all();
+    WHERE a.type IN ('cash', 'credit', 'investment')`).all().filter((r) => r.type !== 'investment' || brokerageAsBank(r, r.type));
   const months = new Map();
   for (const r of rows) {
     const m = months.get(r.month) ?? { month: r.month, income: 0, spending: 0, cardPayments: 0, invested: 0, loanPrincipal: 0 };
