@@ -13,6 +13,7 @@ import newrezServicing from './sites/newrez-servicing.js';
 import citi from './sites/citi.js';
 import capitalone from './sites/capitalone.js';
 import barclays from './sites/barclays.js';
+import apple from './sites/apple.js';
 
 export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:4680' };
 
@@ -52,6 +53,9 @@ export const SITES = [
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
   { id: 'newrez', name: 'Newrez (account details)', match: /^https:\/\/servicing\.newrez\.com\//, capture: newrezServicing, target: 'real', allow: ['https://servicing.newrez.com/*'],
     loggedIn: /^https:\/\/servicing\.newrez\.com\/servicing\/[^/]+\/(dashboard|payments)/, ownTab: true },
+  // No signIn: you sign in to Apple yourself. Its address is the same before and after, so the reader waits on the page (byHand).
+  { id: 'apple', name: 'Apple', match: /^https:\/\/card\.apple\.com\//, capture: apple, target: 'real',
+    home: 'https://card.apple.com/', loggedIn: /^https:\/\/card\.apple\.com\// },
   { id: 'harborline', name: 'Harborline Bank (demo)', match: /^http:\/\/localhost:4701\//, file: 'sites/demo/harborline.js', target: 'demo',
     home: 'http://localhost:4701/accounts', loggedIn: /^http:\/\/localhost:4701\/accounts/,
     signIn: /^http:\/\/localhost:4701\/(login|verify)/, code: sender('harborline.example') },
@@ -75,6 +79,8 @@ export const SITES = [
   { id: 'juniper', name: 'Juniper Card (demo)', match: /^http:\/\/localhost:4709\//, capture: barclays, target: 'demo',   // the same reader as Barclays, on a copy of its layout
     home: 'http://localhost:4709/servicing/accountSummary', loggedIn: /^http:\/\/localhost:4709\/servicing\/accountSummary/,
     signIn: /^http:\/\/localhost:4709\/servicing\/(home|accountSummary)/, code: sender('juniper.example') },
+  { id: 'orchard', name: 'Orchard Card (demo)', match: /^http:\/\/localhost:4710\//, capture: apple, target: 'demo',   // the same reader as Apple, on a copy of its layout
+    home: 'http://localhost:4710/', loggedIn: /^http:\/\/localhost:4710\// },
 ];
 
 // (Lakeshore's second site is listed with it above; see `follow`.)

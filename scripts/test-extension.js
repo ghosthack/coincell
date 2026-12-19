@@ -48,21 +48,22 @@ try {
     4704: async (t) => { await t.locator('#username').pressSequentially('demo'); await t.click('#next'); await t.fill('#password', 'meridian-demo'); await t.click('#log-in'); await t.fill('#code', await t.locator('#demo-code').innerText()); await t.click('#verify'); await t.waitForSelector('#portfolio'); },
     4708: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'pinecrest-demo'); await t.click('#sign-in'); await t.click('[data-how=app]'); await t.waitForSelector('.account-tile'); },
     4709: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'juniper-demo'); await t.click('#sign-in'); await t.click('way-row[how=email]'); await t.click('#otp-input-0'); await t.keyboard.type((await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/one-time code is (\d{8})/)[1]); await t.click('#verify'); await t.waitForSelector('.b-card-name'); },
+    4710: async (t) => { await t.fill('#account', 'demo'); await t.fill('#password', 'orchard-demo'); await t.click('#sign-in'); await t.waitForSelector('.card-balance'); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
   for (const [port, login] of Object.entries(logins)) {
     const t = tabs[port] = await context.newPage();
-    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home' }[port] ?? 'login'}`);
+    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '' }[port] ?? 'login'}`);
     await login(t);
   }
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
-  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 7, null, { timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 8, null, { timeout: 60_000 });
   const sent = await results(p);
   for (const line of sent) console.log('send all    ->', line);
-  if (sent.length !== 7 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
+  if (sent.length !== 8 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
@@ -83,7 +84,7 @@ try {
   await dash('/api/refresh', { bank: 'all' });
   let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress));
   console.log('refresh all ->', states(st));
-  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 7 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all seven sites through the extension');
+  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 8 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all eight sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
 
   // Logged out of one site: it is reported as needing a login, with the login page left open ...

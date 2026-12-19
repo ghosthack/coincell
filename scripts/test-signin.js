@@ -1,7 +1,9 @@
-// Two hard sign-ins, on their own (a minute, where the full extension test takes five):
+// Three hard sign-ins, on their own (a minute, where the full extension test takes five):
 //   Juniper shows its sign-in in a frame on the account page, so the address never says whether you
 //   are in, and takes its emailed code in eight boxes of one digit. (Chase does both.)
 //   Pinecrest offers no email; its approval takes a while and is called off if the page is left. (Capital One.)
+//   Orchard is signed in to by hand, on a page whose address never changes: coincell must wait there
+//   and read it once you are in, with nothing more pressed. (Apple Card.)
 // They are asked for one by one, as with the dashboard's Refresh buttons, so nothing else may be read.
 // Run with: npm run demo:test-signin   (the demo must not already be running)
 import { spawn } from 'node:child_process';
@@ -38,7 +40,14 @@ try {
   check(notes('juniper').includes('code') && !notes('juniper').some((n) => /again/.test(n)), 'juniper: waited on the code page for the emailed code, and entered it once');
   check(firstSeen('juniper') <= 18, `juniper: the sign-in form was noticed without waiting out the whole time allowed for data (${firstSeen('juniper')} s)`);
   check(notes('pinecrest').some((n) => /after choosing push/.test(n)) && !notes('pinecrest').some((n) => /home page/.test(n)), 'pinecrest: stayed on the page while the approval was pending');
-  check(st.institutions.every((i) => ['juniper', 'pinecrest'].includes(i.id) || (!i.progress && !i.last)), 'no other institution was touched');
+  await dash('/api/refresh', { bank: 'orchard' });
+  let byHand = await until((s) => ['needs-login', 'done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
+  check(one(byHand, 'orchard').progress?.state === 'needs-login', `orchard: you are asked to sign in (${one(byHand, 'orchard').progress?.message})`);
+  const page = context.pages().find((pg) => /localhost:4710/.test(pg.url()));
+  await page.fill('#account', 'demo'); await page.fill('#password', 'orchard-demo'); await page.click('#sign-in');
+  byHand = await until((s) => ['done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
+  check(one(byHand, 'orchard').progress?.state === 'done', `orchard: read by itself once you were in: ${one(byHand, 'orchard').progress?.message}`);
+  check(byHand.institutions.every((i) => ['juniper', 'pinecrest', 'orchard'].includes(i.id) || (!i.progress && !i.last)), 'no other institution was touched');
 } finally {
   await context.close();
   demo.kill();

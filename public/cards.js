@@ -7,6 +7,7 @@ const CARD_COLOURS = [   // [which cards, the sets of colours they share out]
   [(a) => a.bank === 'chase', [['#0b2f6b', '#c5ccd6', '#ffffff'], ['#c9d0d9', '#1858b8', '#ffffff'], ['#1f66cc', '#ffffff', '#b9c2ce'], ['#f7f9fc', '#1858b8', '#b9c2ce'], ['#43597a', '#c5ccd6', '#ffffff'], ['#a9cbf2', '#0b2f6b', '#ffffff']]],
   [(a) => a.bank === 'capitalone', [['#ad1457', '#f57c00', '#ffffff'], ['#ffffff', '#ad1457', '#f57c00'], ['#c24e00', '#ffffff', '#ad1457']]],
   [(a) => a.bank === 'citi', [['#0f4c5c', '#7fb7be', '#e4eef0'], ['#e4eef0', '#0f4c5c', '#7fb7be']]],
+  [(a) => a.bank === 'apple', [['#f4f4f6', '#c7c9ce', '#8e9096']]],
   [() => true, [['#3b3f46', '#c98500', '#f0efec'], ['#17594a', '#8fd1b5', '#f0efec'], ['#5a3a7e', '#c3a6e8', '#f0efec'], ['#7a3b1d', '#e8a77a', '#f0efec'], ['#e9e4d8', '#3b3f46', '#c98500'], ['#23406e', '#d55181', '#f0efec']]],
 ];
 const familyOf = (a) => CARD_COLOURS.findIndex(([is]) => is(a));

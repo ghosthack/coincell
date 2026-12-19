@@ -14,6 +14,7 @@
     "demo:verify": "node scripts/verify-fake.js",
     "demo:test-insights": "node scripts/test-insights.js",
     "demo:test-dashboard": "node scripts/test-dashboard.js",
+    "demo:test-apple": "node scripts/test-apple.js",
     "demo:test-cards": "node scripts/test-cards.js",
     "demo:test-bridge": "node scripts/test-bridge.js",
     "demo:test-signin": "node scripts/test-signin.js",

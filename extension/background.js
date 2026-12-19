@@ -79,7 +79,7 @@ async function readByCapture(tab, site, log) {
       if (step.reload) await chrome.tabs.reload(tab.id);   // a change after the # alone does not load the page afresh
       const patterns = step.waitFor.map((r) => r.source), deadline = Date.now() + (step.timeout ?? 40_000);
       const started = Date.now();
-      let onLoginPage = 0, formSeen = 0, timedOut = false;
+      let onLoginPage = 0, formSeen = 0, timedOut = false, asked = false;
       for (;;) {
         await sleep(400);
         const now = await chrome.tabs.get(tab.id);
@@ -88,7 +88,13 @@ async function readByCapture(tab, site, log) {
         onLoginPage = now.status === 'complete' && plan.loggedOut?.test(new URL(now.url).pathname + new URL(now.url).hash) ? onLoginPage + 1 : 0;
         if (onLoginPage >= 10) throw new Error(LOGIN_FIRST);
         const have = await inPage(tab.id, (ps) => ps.map((p) => (window.__coincellCapture ?? []).some((e) => new RegExp(p).test(e.url) && e.status < 400)), [patterns]).catch(() => null);
-        if (have?.every(Boolean)) break;   // null while the page is still loading
+        if (have?.every(Boolean)) { if (asked) await say(site, 'working', 'Reading'); break; }   // null while the page is still loading
+        // A site you sign in to yourself, on an address that does not change: say so, and wait there for you.
+        if (step.byHand && Date.now() - started > 12_000) {
+          if (!asked) { asked = true; await say(site, 'needs-login', `Sign in to ${site.name} in the tab that is open; it will be read as soon as you are in`); }
+          if (Date.now() - started > step.byHand) throw new Error(LOGIN_FIRST);
+          await sleep(1000); continue;
+        }
         // No data after ten seconds, and a sign-in form on the page: you are logged out, whatever the
         // address says. Without a form it is only a slow page, and gets the full time.
         formSeen = Date.now() - started > 10_000 && await asksToSignIn(site, tab) ? formSeen + 1 : 0;

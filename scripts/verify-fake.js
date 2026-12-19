@@ -5,7 +5,7 @@ const { buildWorld } = await import('../fakebanks/world.js');
 const { getAccounts, getTransactions, getNetWorth, getCashflow } = await import('../src/db.js');
 
 const w = buildWorld().accounts;
-const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'pinecrest:BANK-6604': w.pin, 'pinecrest:CARD-2219': w.pnc, 'juniper:CARD-3390': w.jun, 'copperleaf:7731': w.cop,
+const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'pinecrest:BANK-6604': w.pin, 'pinecrest:CARD-2219': w.pnc, 'juniper:CARD-3390': w.jun, 'orchard:card': { ...w.orc, bal: Math.round((w.orc.bal - w.orc.later) * 100) / 100 }, 'orchard:savings': w.ors, 'copperleaf:7731': w.cop,
   'meridian:Z31-553318': w.brk, 'meridian:R18-220764': w.ira, 'meridian:P40-009912': w.k401,
   'lakeshore:0044871236': { ...w.mtg, tx: w.mtg.tx.map((t) => ({ ...t, amount: t.total })) } };
 let bad = 0;
@@ -36,7 +36,7 @@ for (const t of unlinked) console.log('     ', t.date, t.account_name, t.descrip
 const wrong = all.filter((t) => t.transfer_id && !movers.includes(t));
 check('ordinary transactions wrongly matched as transfers', wrong.length, 0);
 const paidIn = w.brk.tx.filter((t) => /PAYROLL/.test(t.desc) && t.date.startsWith('2026-09')).reduce((s, t) => s + t.amount, 0);
-const september = [...w.chk.tx, ...w.sav.tx, ...w.pin.tx, ...w.jun.tx.filter((t) => /REFUND/.test(t.desc))].filter((t) => t.date.startsWith('2026-09') && t.amount > 0 && !/Transfer from/.test(t.desc)).reduce((s, t) => s + t.amount, 0);
+const september = [...w.chk.tx, ...w.sav.tx, ...w.pin.tx, ...w.ors.tx, ...w.jun.tx.filter((t) => /REFUND/.test(t.desc))].filter((t) => t.date.startsWith('2026-09') && t.amount > 0 && !/Transfer from/.test(t.desc)).reduce((s, t) => s + t.amount, 0);
 check('September income, with the paycheck that goes to the brokerage account', Math.round(getCashflow().find((m) => m.month === '2026-09').income * 100) / 100, Math.round((september + paidIn) * 100) / 100);
 const nw = getNetWorth();
 check('net worth today', Math.round(nw.at(-1).value * 100) / 100, Math.round((Object.values(truth).reduce((s, t) => s + (t.bal ?? t.total), 0) + getAccounts().filter((a) => a.bank === 'manual').reduce((s, a) => s + a.balance, 0)) * 100) / 100);

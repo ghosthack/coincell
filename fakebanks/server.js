@@ -18,6 +18,8 @@
 //                          wrapped in address encoding, "View More Transactions", a card that answers for at most 90 days at a time
 //   4709 Juniper Card       amounts as text ($(12.34) for a credit), transactions without a sign, one
 //                          statement period at a time
+//   4710 Orchard Card       one page whose address never changes, signed in to by hand; data only for requests
+//                          with the page's own headers; transactions only as an export of at most a year; a savings account with monthly totals
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -56,6 +58,7 @@ function createSite({ port, name, color, handler }) {
     const ctx = {
       url, method: req.method, path: url.pathname, session, world: buildWorld(), send,
       form: Object.fromEntries(new URLSearchParams(raw)),
+      header: (name) => req.headers[name],
       body: () => { try { return JSON.parse(raw); } catch { return {}; } },
       start: (data) => { const id = randomUUID(); sessions.set(id, { ...data, exp: Date.now() + TTL }); res.setHeader('set-cookie', `sid${port}=${id}; HttpOnly; Path=/; SameSite=Lax`); },
       end: () => sessions.delete(sid),
@@ -570,6 +573,45 @@ createSite({ port: 4709, name: 'Juniper Card', color: '#1b4f9c', handler: (c) =>
   if (path === '/servicing/jserv/transaction/activity') return c.html(`<div class="box"><h1>Transactions</h1><p id="count"></p></div>
     <script>(async () => { const get = (u) => fetch(u).then((r) => r.json()); await get('${base}/statements/cycleDates'); await get('${base}/transactions?transactionStatus=PENDING');
       const { nextCycleDate } = await get('/servicing/jserv/transaction/getInitialData'); const d = await get('${base}/transactions?journeyIndicator=TRANSACTION_SUMMARY&transactionStatus=POSTED&enrichedTransactions=true&cycleDate=' + nextCycleDate); document.getElementById('count').textContent = d.data.length + ' in this period'; })();</script>`);
+  return false;
+} });
+
+// ---------- 4710 Orchard Card (sign in by hand, on an address that never changes) ----------
+createSite({ port: 4710, name: 'Orchard Card', color: '#55595f', handler: (c) => {
+  const { path, method, session, world } = c, a = world.accounts.orc, s = world.accounts.ors, api = '/ccs/v1/web', text = (n) => n.toFixed(2), at = (d) => `${d}T08:00:00Z`;
+  const CARD = 'b7d1c2e4-1111-4a6b-9c55-0a1b2c3d4e5f', SAVINGS = 'c8e2d3f5-2222-4b7c-8d66-1b2c3d4e5f60';
+  if (path === '/logout') { c.end(); return c.redirect('/'); }
+  if (path === `${api}/users/logIn` && method === 'POST') { const b = c.body(); if (b.account !== 'demo' || b.password !== 'orchard-demo') return c.json({ error: 'NO' }, 401); c.start({}); return c.json({ ok: true }); }
+  if (path.startsWith(api)) {
+    if (!session) return c.json({ error: 'UNAUTHENTICATED' }, 401);
+    if (!c.header('x-session-id') || !c.header('x-request-id')) return c.json({ error: 'MISSING_HEADERS' }, 400);
+    const person = { firstName: 'Demo', lastName: 'Person', fullName: 'Demo Person' }, one = (id) => ({ userInfo: person, accounts: [{ account: { accountId: id, lastUpdatedDate: at(world.today), status: 'ACTIVE' } }] });
+    if (path === `${api}/users/accounts/`) return c.json(one(CARD));
+    if (path === `${api}/savings/users/accounts/`) return c.json(one(SAVINGS));
+    if (path === `${api}/users/accounts/${CARD}`) return c.json({ accountId: CARD, accountNumber: `XXXX${a.last4}`, status: 'ACTIVE', accountDetails: { createdDate: '2026-05-20T10:00:00Z', creditLimit: text(a.limit), availableCredit: text(a.limit + a.bal - a.later - 9.99),
+      currentBalance: text(-a.bal), pendingPurchases: '9.99', installmentBalance: text(a.later), remainingBalanceDue: text(a.statement.remaining), paymentDueDate: a.statement.dueDate ? at(a.statement.dueDate) : null, currencyCode: 'USD' } });
+    if (path === `${api}/users/accounts/${CARD}/statements`) return c.json({ statements: [...a.statements].reverse().map((x) => ({ statementId: randomUUID(), closingDate: at(x.date), paymentDueDate: at(x.dueDate), statementBalance: text(x.balance), totalBalance: text(x.total), currencyCode: 'USD' })) });
+    if (path === `${api}/savings/users/accounts/${SAVINGS}`) return c.json({ accountId: SAVINGS, accountNumber: `00001234${s.last4}`, status: 'ACTIVE', accountDetails: { currencyCode: 'USD', currentBalance: text(s.bal), availableBalance: text(s.bal), apy: '3.65' } });
+    if (path === `${api}/savings/users/accounts/${SAVINGS}/documents`) return c.json({ statements: [...s.statements].reverse().map((x) => ({ statementId: randomUUID(), openingBalance: text(x.opening), closingBalance: text(x.closing), closingDate: at(x.date), interestEarned: text(x.interest), totalDailyCashDeposits: text(x.back), totalDeposits: text(x.back) })), taxForms: [] });
+    if (path === `${api}/users/accounts/${CARD}/exportTransactionData` && method === 'POST') {
+      const { fileFormat, beginDate, endDate } = c.body(), form = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$/;
+      if (fileFormat !== 'csv' || !form.test(beginDate) || !form.test(endDate)) return c.json({ error: 'BAD_REQUEST' }, 400);
+      const [from, to] = [beginDate.slice(0, 10), endDate.slice(0, 10)];
+      if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) return c.json({ error: 'RANGE_TOO_LONG' }, 400);
+      const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+      const csv = ['Transaction Date,Clearing Date,Description,Merchant,Category,Type,Amount (USD),Purchased By', ...a.tx.filter((t) => t.date >= from && t.date <= to).reverse().map((t) => [mdy(t.date), mdy(t.date), q(t.type === 'Payment' ? t.desc : `${t.desc.toUpperCase()} 1 EXAMPLE ST`), q(t.type === 'Payment' ? 'Ach Deposit' : t.desc), q(t.type === 'Payment' ? 'Payment' : 'Other'), q(t.type), q(text(-t.amount)), q('Demo Person')].join(','))].join('\n');
+      return c.json({ transactionData: Buffer.from(csv).toString('base64'), transactionDataHash: 'x', transactionDataFilename: 'Orchard.csv' });
+    }
+    return c.json({ error: 'NOT_FOUND' }, 404);
+  }
+  if (path === '/') return c.html(`<div class="box" id="app">Loading</div><script>
+    const app = document.getElementById('app'), ids = { 'x-session-id': crypto.randomUUID(), 'x-conversation-id': crypto.randomUUID() };
+    const get = (u) => fetch('${api}' + u, { headers: { ...ids, 'x-request-id': crypto.randomUUID() }, credentials: 'include' });
+    const signIn = (bad) => { app.innerHTML = '<h2>Sign in with your Orchard Account</h2>' + (bad ? '<p class="err">That did not match.</p>' : '') + '<label>Account<input id="account"></label><label>Password<input id="password" type="password"></label><button id="sign-in">Sign in</button><p>Demo login: <code>demo</code> / <code>orchard-demo</code></p>';
+      document.getElementById('sign-in').onclick = async () => { const r = await fetch('${api}/users/logIn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account: account.value, password: password.value }) }); r.ok ? start() : signIn(true); }; };
+    const start = async () => { const r = await get('/users/accounts/'); if (!r.ok) return signIn(); const [{ account: { accountId } }] = (await r.json()).accounts; get('/savings/users/accounts/');
+      const d = (await (await get('/users/accounts/' + accountId)).json()).accountDetails; app.innerHTML = '<h2>Card Balance</h2><div class="card-balance">$' + d.currentBalance + '</div>'; };
+    start();</script>`);
   return false;
 } });
 

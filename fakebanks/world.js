@@ -43,6 +43,8 @@ export function buildWorld(now = new Date()) {
     jun: card('juniper', 'Juniper Miles', '3390', -75.5, 6000),
     pin: bank('pinecrest', 'Pinecrest Performance Savings', '6604', 9000),          // shared by the household
     pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),
+    orc: { ...card('orchard', 'Orchard Card', '5127', -64.2, 7000), later: 480, statements: [] },   // `later`: what is still to be billed of a purchase on installments
+    ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
   const post = (key, date, desc, amount, type) => {
@@ -143,6 +145,19 @@ export function buildWorld(now = new Date()) {
     const k = r(), count = k < 0.35 ? 0 : k < 0.75 ? 1 : k < 0.93 ? 2 : 3;
     for (let i = 0; i < count; i++) post('kes', date, EVERYDAY[Math.floor(r() * EVERYDAY.length)], -cents(6 + r() * 69), 'PURCHASE');
     if (r() < 0.25) post('cop', date, TRAVEL[Math.floor(r() * TRAVEL.length)], -cents(25 + r() * 165), 'Sale');
+
+    // Orchard: purchases, a monthly installment (which moves from "later" to the balance), a payment from checking, and savings that only show monthly totals.
+    if (dom === 7 || dom === 23) post('orc', date, dom === 7 ? 'Example Books, Music & More' : 'Example "Corner" Cafe', -cents(18.4 + d.getMonth() + dom / 10), 'Purchase');
+    if (date === '2026-08-12') post('orc', date, 'Example Books, Music & More', 12.5, 'Credit');
+    if (dom === 27 && A.orc.later > 0) { A.orc.later = cents(A.orc.later - 40); post('orc', date, 'Example Device Store', -40, 'Installment'); }
+    if (dom === 24) { const due = A.orc.statement.remaining; if (due > 0) { post('orc', date, 'ACH DEPOSIT ONLINE PAYMENT FROM ACCOUNT ENDING IN 4471', due, 'Payment'); schedule(d, 1, (dt) => post('chk', dt, 'ORCHARD CARD PYMT', -due, 'ACH')); } }
+    if (dom === dim) {
+      const opening = A.ors.bal, interest = cents((A.ors.bal * 0.0365) / 12), back = cents(1.1 + d.getMonth() / 10);
+      post('ors', date, 'Interest', interest, 'Interest'); post('ors', date, 'Daily Cash', back, 'Deposit');
+      A.ors.statements.push({ date, opening, closing: A.ors.bal, interest, back });
+      A.orc.statement = { balance: cents(-A.orc.bal), remaining: cents(Math.max(0, -A.orc.bal)), closeDate: date, dueDate: iso(new Date(d.getFullYear(), d.getMonth() + 2, 0)) };
+      A.orc.statements.push({ date, balance: A.orc.statement.balance, total: cents(-A.orc.bal + A.orc.later), dueDate: A.orc.statement.dueDate });
+    }
 
     if (dom === dim) post('sav', date, 'INTEREST PAYMENT', cents((A.sav.bal * 0.041) / 12), 'Interest');
     const close = (c, dueDate) => { c.statement = { balance: cents(-c.bal), remaining: cents(Math.max(0, -c.bal)), closeDate: date, dueDate }; };
