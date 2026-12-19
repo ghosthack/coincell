@@ -187,11 +187,12 @@ async function load() {
   const count = (...types) => accounts.filter((a) => types.includes(a.type)).length;
   const plural = (n) => `${n} account${n === 1 ? '' : 's'}`;
   const b = overview.breakdown;
+  const partly = accounts.filter((a) => a.type === 'investment' && a.cash_part > 0).length;   // paid into: its cash counts as cash
   const owned = b.cash + b.investments + b.retirement + b.property, owed = -(b.cards + b.loans);
   const pcOwned = (v) => (owned ? `${((Math.abs(v) / owned) * 100).toFixed(1)}%` : HIDDEN);
   const ofOwned = (v) => (showAmounts && owned ? `${pcOwned(v)} · ` : '');   // the ring beside the tiles says what the shares are of
   $('tiles').replaceChildren(...[
-    ['Cash', b.cash, plural(count('cash')), 1],
+    ['Cash', b.cash, plural(count('cash')) + (partly ? ` + cash in ${partly} other${partly === 1 ? '' : 's'}` : ''), 1],
     ['Investments', b.investments, plural(count('investment')), 2],
     ['Retirement', b.retirement, plural(count('retirement')), 3],
     ['Property', b.property, count('property') ? 'your own estimate' : 'none entered', 4],

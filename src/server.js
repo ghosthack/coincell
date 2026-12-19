@@ -67,7 +67,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, {
           accounts: accounts.map((a) => ({ ...a, bank_name: names[a.bank] ?? a.bank })),
           netWorth: accounts.reduce((s, a) => s + a.balance, 0),
-          breakdown: { cash: sum('cash'), investments: sum('investment'), retirement: sum('retirement'), property: sum('property'), cards: sum('credit'), loans: sum('loan') },
+          breakdown: { cash: accounts.reduce((s, a) => s + a.cash_part, 0), investments: sum('investment') - accounts.reduce((s, a) => s + (a.type === 'investment' ? a.cash_part : 0), 0), retirement: sum('retirement'), property: sum('property'), cards: sum('credit'), loans: sum('loan') },
           banks: BANKS.map(({ id, name, needsBrowser }) => ({ id, name, needsBrowser })),
           sync: state,
           demo: DEMO,

@@ -145,10 +145,32 @@ export function removeAccounts(bankId, ids) {
 }
 
 export function getAccounts() {
+  const spendable = spendableCash();
   return db.prepare(`SELECT a.*, b.balance, b.date AS as_of FROM accounts a
     JOIN balances b ON b.account_id = a.id
       AND b.date = (SELECT MAX(date) FROM balances WHERE account_id = a.id)
-    ORDER BY CASE a.type WHEN 'cash' THEN 1 WHEN 'credit' THEN 2 WHEN 'investment' THEN 3 WHEN 'retirement' THEN 4 WHEN 'property' THEN 5 ELSE 6 END, a.bank, a.name`).all();
+    ORDER BY CASE a.type WHEN 'cash' THEN 1 WHEN 'credit' THEN 2 WHEN 'investment' THEN 3 WHEN 'retirement' THEN 4 WHEN 'property' THEN 5 ELSE 6 END, a.bank, a.name`).all()
+    .map((a) => ({ ...a, cash_part: a.type === 'cash' ? a.balance : spendable.get(a.id)?.(a.as_of, a.balance) ?? 0 }));
+}
+
+/**
+ * The cash inside investment accounts you are paid into: it is there to spend, so it counts as cash and
+ * the rest of the account as investments. "Paid into" means at least two paychecks in the last year.
+ * Gives, per such account, a function from a day and the account's value then to its cash that day:
+ * today's cash, less everything that came in or went out since.
+ */
+export function spendableCash() {
+  const since = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10), out = new Map();
+  const paid = db.prepare(`SELECT t.account_id AS id, t.description, t.transfer_id FROM transactions t JOIN accounts a ON a.id = t.account_id
+    WHERE a.type = 'investment' AND t.category = 'Deposit' AND t.amount > 0 AND t.date > ?`).all(since).filter((t) => !t.transfer_id && /payroll|salary|direct dep/i.test(t.description));
+  for (const id of new Set(paid.map((t) => t.id))) {
+    if (paid.filter((t) => t.id === id).length < 2) continue;
+    const held = db.prepare('SELECT symbol, value, asset_type FROM holdings WHERE account_id = ? AND date = (SELECT MAX(date) FROM holdings WHERE account_id = ?)').all(id, id);
+    const now = held.filter((h) => h.symbol === 'CASH' || /^cash\b|money market/i.test(h.asset_type ?? '')).reduce((s, h) => s + h.value, 0);
+    const moves = db.prepare('SELECT date, SUM(amount) AS amount FROM transactions WHERE account_id = ? GROUP BY date').all(id);
+    out.set(id, (date, value) => Math.max(0, Math.min(value, now - moves.reduce((s, m) => (m.date > date ? s + m.amount : s), 0))));
+  }
+  return out;
 }
 
 // ---- net worth over time ----
@@ -189,10 +211,10 @@ export function getNetWorth() {
 
 /** Net worth per day split into cash / investments / retirement / property / loans / cards (the last two are negative). */
 export function getNetWorthByType() {
-  const { days, types } = history();
+  const { days, types } = history(), spendable = spendableCash();
   return days.map(({ date, balances }) => {
     const p = { date, cash: 0, investments: 0, retirement: 0, property: 0, loans: 0, cards: 0 };
-    for (const [id, bal] of balances) p[GROUP[types.get(id)] ?? 'cash'] += bal;
+    for (const [id, bal] of balances) { const cash = spendable.get(id)?.(date, bal) ?? 0; p.cash += cash; p[GROUP[types.get(id)] ?? 'cash'] += bal - cash; }
     return p;
   });
 }

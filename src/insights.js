@@ -395,7 +395,7 @@ function advice(d, accounts, cfg) {
   else if (dupes.length) say('action', 'Check possible duplicate charges', `${dupes.length} charges look doubled (${$(dupes.reduce((s, a) => s - a.amount, 0))} in total), the largest being ${dupes.sort((a, b) => a.amount - b.amount)[0].description}. They are listed under "Worth a second look".`);
   for (const a of d.anomalies.filter((x) => x.kind === 'Payment not received')) say('action', 'Chase a payment that has not arrived', `${a.description} (${$(-a.amount)}) left ${a.account} on ${a.date} with no matching credit on the other side.`);
   if (d.runway?.warn) say('action', 'Top up before a low point', `${d.runway.account} is projected to reach ${$(d.runway.low.balance)} on ${d.runway.low.date}, below your ${$(d.runway.threshold)} line. Moving ${$(d.runway.threshold - d.runway.low.balance)} in beforehand covers it.`);
-  const cash = accounts.filter((a) => a.type === 'cash').reduce((s, a) => s + a.balance, 0);
+  const cash = accounts.reduce((s, a) => s + a.cash_part, 0);   // with the cash in an investment account you are paid into
   if (d.trailing?.spending > 0) {
     const monthsHeld = cash / d.trailing.spending, goal = cfg.emergencyMonths * d.trailing.spending;
     if (monthsHeld > cfg.emergencyMonths + 1) say('idea', 'Cash above your emergency target', `Cash covers ${monthsHeld.toFixed(1)} months of spending against a ${cfg.emergencyMonths}-month target. About ${$(cash - goal)} could be invested or put toward the mortgage.`);
