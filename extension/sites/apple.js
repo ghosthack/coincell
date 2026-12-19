@@ -32,7 +32,7 @@ export default {
       const ask = async (what, url, body) => {
         const headers = { ...card.sent?.headers };
         for (const k of Object.keys(headers)) if (/request-id/i.test(k) && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(headers[k])) headers[k] = headers[k] === headers[k].toUpperCase() ? crypto.randomUUID().toUpperCase() : crypto.randomUUID();
-        if (body && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['content-type'] = 'application/json';
+        // No content type is named: the page names none either, and its data service turns away a request that does.
         const res = await fetch(url, { method: body ? 'POST' : 'GET', headers, credentials: 'include', body: body ? JSON.stringify(body) : undefined }).catch(() => null);
         detail.push(`${what}: ${res?.status ?? 'no answer'}`);
         await sleep(500);

@@ -20,6 +20,7 @@
 //                          statement period at a time
 //   4710 Orchard Card       one page whose address never changes, signed in to by hand; data only for requests
 //                          with the page's own headers; transactions only as an export of at most a year; a savings account with monthly totals
+//   4711 Sierra Card        every feed is a POST that names the card by a token; one statement period per question, and some are empty
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -58,7 +59,7 @@ function createSite({ port, name, color, handler }) {
     const ctx = {
       url, method: req.method, path: url.pathname, session, world: buildWorld(), send,
       form: Object.fromEntries(new URLSearchParams(raw)),
-      header: (name) => req.headers[name],
+      header: (name) => req.headers[name], drop: () => res.destroy(),
       body: () => { try { return JSON.parse(raw); } catch { return {}; } },
       start: (data) => { const id = randomUUID(); sessions.set(id, { ...data, exp: Date.now() + TTL }); res.setHeader('set-cookie', `sid${port}=${id}; HttpOnly; Path=/; SameSite=Lax`); },
       end: () => sessions.delete(sid),
@@ -594,6 +595,7 @@ createSite({ port: 4710, name: 'Orchard Card', color: '#55595f', handler: (c) =>
     if (path === `${api}/savings/users/accounts/${SAVINGS}`) return c.json({ accountId: SAVINGS, accountNumber: `00001234${s.last4}`, status: 'ACTIVE', accountDetails: { currencyCode: 'USD', currentBalance: text(s.bal), availableBalance: text(s.bal), apy: '3.65' } });
     if (path === `${api}/savings/users/accounts/${SAVINGS}/documents`) return c.json({ statements: [...s.statements].reverse().map((x) => ({ statementId: randomUUID(), openingBalance: text(x.opening), closingBalance: text(x.closing), closingDate: at(x.date), interestEarned: text(x.interest), totalDailyCashDeposits: text(x.back), totalDeposits: text(x.back) })), taxForms: [] });
     if (path === `${api}/users/accounts/${CARD}/exportTransactionData` && method === 'POST') {
+      if (/json/.test(c.header('content-type') ?? '')) return c.drop();   // as Apple's service does with a request its own page would not make: no answer at all
       const { fileFormat, beginDate, endDate } = c.body(), form = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$/;
       if (fileFormat !== 'csv' || !form.test(beginDate) || !form.test(endDate)) return c.json({ error: 'BAD_REQUEST' }, 400);
       const [from, to] = [beginDate.slice(0, 10), endDate.slice(0, 10)];
@@ -612,6 +614,38 @@ createSite({ port: 4710, name: 'Orchard Card', color: '#55595f', handler: (c) =>
     const start = async () => { const r = await get('/users/accounts/'); if (!r.ok) return signIn(); const [{ account: { accountId } }] = (await r.json()).accounts; get('/savings/users/accounts/');
       const d = (await (await get('/users/accounts/' + accountId)).json()).accountDetails; app.innerHTML = '<h2>Card Balance</h2><div class="card-balance">$' + d.currentBalance + '</div>'; };
     start();</script>`);
+  return false;
+} });
+
+// ---------- 4711 Sierra Card (one question per statement period) ----------
+createSite({ port: 4711, name: 'Sierra Card', color: '#00549a', handler: (c) => {
+  const { path, method, session, form, world } = c, a = world.accounts.sie, TOKEN = 'K7Q2M9X4B8R1Z5D', usdOf = (n) => ({ currency: 'USD', amount: n.toFixed(2) });
+  if (path === '/logout') { c.end(); return c.redirect('/en-us/account/login'); }
+  if (path === '/en-us/account/login') {
+    if (method === 'POST' && form.eliloUserID === 'demo' && form.eliloPassword === 'sierra-demo') { c.start({}); return c.redirect('/dashboard'); }
+    return c.html(`<div class="box"><h2>Log in to your account</h2>${method === 'POST' ? '<p class="err">That did not match.</p>' : ''}<form method="post" action="/en-us/account/login"><label>User ID<input name="eliloUserID" id="eliloUserID" autocomplete="username"></label>
+      <label>Password<input name="eliloPassword" id="eliloPassword" type="password"></label><button id="loginSubmit">Log In</button></form><p>Demo login: <code>demo</code> / <code>sierra-demo</code></p></div>`, method === 'POST' ? 401 : 200);
+  }
+  if (path.startsWith('/fn/')) {
+    if (!session) return c.json({ error: 'UNAUTHENTICATED' }, 401);
+    const ask = c.body();
+    if (method !== 'POST' || ask.accountToken !== TOKEN || !c.header('one-data-correlation-id')) return c.json({ error: 'BAD_REQUEST' }, 400);
+    if (path === '/fn/ReadCardAccountVitals.v1') return c.json({ balanceCreditDetails: { balanceDetails: { statementBalanceData: { statementBalance: usdOf(a.statement.balance) }, remainingBalanceData: { remainingBalance: usdOf(a.statement.remaining) }, totalBalanceData: { totalBalance: usdOf(-a.bal) } },
+      limitDetails: { creditLimits: { totalLimitData: { totalLimit: usdOf(a.limit) }, availableLimitData: { availableLimit: usdOf(a.limit + a.bal) } } } }, transactions: [] });
+    if (/^\/fn\/ReadAccountActivity(\.web)?\.v1$/.test(path)) {
+      const ends = [...a.statements].reverse().slice(0, 7), periods = ends.map((endDate, i) => ({ startDate: a.statements.filter((x) => x < endDate).at(-1) ?? '2026-05-21', endDate, cycleIndex: i + 1 }));
+      const recent = ask.view === 'VIEW_BY_DAYS', from = recent ? new Date(Date.parse(world.today) - ask.days * 86_400_000).toISOString().slice(0, 10) : periods.find((x) => x.endDate === ask.statementEndDate)?.startDate;
+      if (!from) return c.json({ error: 'NO_SUCH_PERIOD' }, 400);
+      const tx = a.tx.filter((t) => t.date > from && t.date <= (recent ? world.today : ask.statementEndDate)).reverse(), page = tx.slice((ask.transactionFilters?.offset ?? 1) - 1).slice(0, 2);   // two at a time, so that paging is needed
+      return c.json({ member: { accountToken: TOKEN, accountType: 'Summit', displayAccountNumber: a.last4, days: [30, 60, 90] }, statementPeriods: periods, activityData: { view: ask.view, totalTransactionCount: tx.length,
+        data: [{ transactions: (recent ? tx : page).map((t) => ({ identifier: t.id, description: t.desc, chargeDate: t.date, postDate: t.date, amount: usdOf(-t.amount), type: t.type })) }] } });
+    }
+    return c.json({ error: 'NOT_FOUND' }, 404);
+  }
+  if (!session) return c.redirect('/en-us/account/login');
+  if (path === '/dashboard') return c.html(`<div class="box"><h1>${esc(a.name)}</h1><h3>•••• ${a.last4}</h3><button type="button">Make a Payment</button></div><script>
+    const ask = (name, body) => fetch('/fn/' + name, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'one-data-correlation-id': crypto.randomUUID() }, body: JSON.stringify({ accountToken: '${TOKEN}', ...body }) }).then((r) => r.json());
+    ask('ReadCardAccountVitals.v1').then(() => ask('ReadAccountActivity.v1', { axplocale: 'en-US', view: 'VIEW_BY_DAYS', days: 30 })).then(() => { const i = document.createElement('i'); i.id = 'activity-ready'; document.body.append(i); });</script>`);
   return false;
 } });
 

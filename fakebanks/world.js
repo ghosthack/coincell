@@ -44,6 +44,7 @@ export function buildWorld(now = new Date()) {
     pin: bank('pinecrest', 'Pinecrest Performance Savings', '6604', 9000),          // shared by the household
     pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),
     orc: { ...card('orchard', 'Orchard Card', '5127', -64.2, 7000), later: 480, statements: [] },   // `later`: what is still to be billed of a purchase on installments
+    sie: { ...card('sierra', 'Sierra Summit Card', '61004', 0, 9000), statements: [] },   // hardly used: some periods have nothing in them
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
@@ -146,6 +147,10 @@ export function buildWorld(now = new Date()) {
     for (let i = 0; i < count; i++) post('kes', date, EVERYDAY[Math.floor(r() * EVERYDAY.length)], -cents(6 + r() * 69), 'PURCHASE');
     if (r() < 0.25) post('cop', date, TRAVEL[Math.floor(r() * TRAVEL.length)], -cents(25 + r() * 165), 'Sale');
 
+    if (date === '2026-07-11' || date === '2026-11-19') post('sie', date, 'SUMMIT HOTEL & SPA', -212.4, 'DEBIT');
+    if (date === '2026-11-19') { post('sie', date, 'SUMMIT PARKING', -9, 'DEBIT'); post('sie', date, 'SUMMIT PARKING', -9, 'DEBIT'); }
+    if (dom === 4 && A.sie.statement.remaining > 0) { const due = A.sie.statement.remaining; post('sie', date, 'ONLINE PAYMENT - THANK YOU', due, 'CREDIT'); schedule(d, 1, (dt) => post('chk', dt, 'SIERRA CARD PYMT', -due, 'ACH')); }
+    if (dom === 21) { A.sie.statement = { balance: cents(-A.sie.bal), remaining: cents(Math.max(0, -A.sie.bal)), closeDate: date, dueDate: null }; A.sie.statements.push(date); }
     // Orchard: purchases, a monthly installment (which moves from "later" to the balance), a payment from checking, and savings that only show monthly totals.
     if (dom === 7 || dom === 23) post('orc', date, dom === 7 ? 'Example Books, Music & More' : 'Example "Corner" Cafe', -cents(18.4 + d.getMonth() + dom / 10), 'Purchase');
     if (date === '2026-08-12') post('orc', date, 'Example Books, Music & More', 12.5, 'Credit');
