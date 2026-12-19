@@ -448,7 +448,8 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
       let after = a.bal;
       const all = [...a.tx].reverse().map((t) => { const line = { transactionOverview: { transactionDate: t.date, transactionTitle: t.type, category: t.type, transactionAmount: Math.abs(t.amount), accountBalance: after }, transactionId: randomUUID(), transactionStatus: 'posted', statementDescription: t.desc }; after = Math.round((after - t.amount) * 100) / 100; return line; });
       const from = Number(c.url.searchParams.get('pagingKey')) || 0, page = all.slice(from, from + 25);
-      return c.json({ posted: page, postedTransactionTotalCount: all.length, postedTransactionCount: page.length, ...(from + 25 < all.length ? { nextURL: `${path}?limit=25&pagingKey=${from + 25}` } : {}) });
+      return c.json({ posted: page, postedTransactionTotalCount: page.length,   // "total" of this page only, as the real site has it
+        postedTransactionCount: page.length, ...(from + 25 < all.length ? { nextURL: `${path}?limit=25&pagingKey=${from + 25}` } : {}) });
     }
     return c.json({ error: 'NOT_FOUND' }, 404);
   }

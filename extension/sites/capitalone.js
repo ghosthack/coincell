@@ -56,7 +56,7 @@ export default {
       });
       seen().push({ at: Date.now(), method: 'GET', url: `${location.origin}/coincell-tiles`, status: 200, body: { tiles: list } });
 
-      const home = location.pathname;
+      const home = location.pathname, detail = [];
       for (const { ref } of list.filter((t) => t.kind === 'bank')) {
         const tile = await until(() => document.getElementById(`account-${ref}`), 10_000);
         // Only the button that opens the account, never one that pays or moves anything.
@@ -66,22 +66,28 @@ export default {
         const lists = () => seen().filter((e) => e.at >= since && e.status < 400 && /\/deposits\/accounts\/[^/?]+\/transactions(\?|$)/.test(e.url));
         open.click();
         await until(() => lists().length, 20_000);
-        for (let page = 1; page < 80 && lists().length; page++) {
-          const total = lists()[0].body?.postedTransactionTotalCount, have = lists().reduce((s, e) => s + (e.body?.posted?.length ?? 0), 0);
-          if (typeof total === 'number' && have >= total) break;
-          const more = await until(() => document.querySelector('.viewmore-transactions__title'), 3000);
-          if (!more) break;
+        // The answers carry a "total count", but it counts only the page it came with. The end is an
+        // answer with no next page, or an empty one.
+        let why = 'no list came';
+        for (let page = 1; lists().length; page++) {
+          const last = lists().at(-1).body;
+          if (!last?.nextURL || !last.posted?.length) { why = 'the last page'; break; }
+          if (page >= 80) { why = 'enough pages'; break; }
+          const more = await until(() => document.querySelector('.viewmore-transactions__title'), 8000);
+          if (!more) { why = 'no "view more" link'; break; }
           const before = lists().length;
+          more.scrollIntoView({ block: 'center' });
           more.click();
-          if (!(await until(() => lists().length > before, 10_000))) break;   // pressed, and nothing came: that was all
+          if (!(await until(() => lists().length > before, 10_000))) { why = 'pressed "view more" and nothing came'; break; }
           await sleep(400);
         }
+        detail.push(`an account: ${lists().length} pages of transactions, ended by ${why}`);
         await sleep(500);
         history.back();   // back to the summary, as the Back button would
         if (!(await until(() => location.pathname === home && tiles().length, 15_000))) break;
         await sleep(400);
       }
-      return { opened: list.length };
+      return { opened: list.length, detail };
     },
   }],
 
