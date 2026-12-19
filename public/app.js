@@ -201,6 +201,7 @@ async function load() {
   ].map(([label, value, sub, colour]) => el('div', { class: 'card tile' }, el('div', { class: 'label' }, colour ? el('i', { style: `background:var(--series-${colour})` }) : null, label), el('div', { class: 'value' }, showAmounts ? money(value) : pcOwned(value)), el('div', { class: 'sub' }, ofOwned(value) + sub))));
 
   drawAllocation(b);
+  window.drawCards(accounts, overview.cardColors);
 
   const grouped = [];
   for (const a of accounts) {

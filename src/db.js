@@ -146,11 +146,12 @@ export function removeAccounts(bankId, ids) {
 
 export function getAccounts() {
   const spendable = spendableCash();
+  const latest = db.prepare('SELECT date, description, amount FROM transactions WHERE account_id = ? ORDER BY date DESC, id LIMIT 1');
   return db.prepare(`SELECT a.*, b.balance, b.date AS as_of FROM accounts a
     JOIN balances b ON b.account_id = a.id
       AND b.date = (SELECT MAX(date) FROM balances WHERE account_id = a.id)
     ORDER BY CASE a.type WHEN 'cash' THEN 1 WHEN 'credit' THEN 2 WHEN 'investment' THEN 3 WHEN 'retirement' THEN 4 WHEN 'property' THEN 5 ELSE 6 END, a.bank, a.name`).all()
-    .map((a) => ({ ...a, cash_part: a.type === 'cash' ? a.balance : spendable.get(a.id)?.(a.as_of, a.balance) ?? 0 }));
+    .map((a) => ({ ...a, cash_part: a.type === 'cash' ? a.balance : spendable.get(a.id)?.(a.as_of, a.balance) ?? 0, ...(a.type === 'credit' ? { last_txn: latest.get(a.id) ?? null } : {}) }));
 }
 
 /**

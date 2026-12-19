@@ -72,6 +72,7 @@ const server = http.createServer(async (req, res) => {
           sync: state,
           demo: DEMO,
           history: getHistoryNote(),
+          cardColors: getSettings().cardColors ?? {},
         });
       }
       case 'GET /api/networth': return json(res, 200, getNetWorth());
@@ -133,6 +134,14 @@ const server = http.createServer(async (req, res) => {
       // The inbox can be changed by itself, without typing the password again.
       if (remove) removeLogin(site); else if (username || password || setupKey || !getLogin(site)) saveLogin(site, username, password, setupKey || undefined);
       if (inbox !== undefined) saveSiteInbox(site, remove ? '' : inbox);
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/card-colors') {   // the three colours a card is drawn in; none puts the original ones back
+      const { account, colors } = await readBody(req);
+      if (!getAccounts().some((a) => a.id === account && a.type === 'credit')) return json(res, 400, { error: 'Unknown card' });
+      if (colors && !(Array.isArray(colors) && colors.length === 3 && colors.every((c) => /^#[0-9a-f]{6}$/i.test(c)))) return json(res, 400, { error: 'Three colors are needed, like #1858b8' });
+      const { [account]: before, ...others } = getSettings().cardColors ?? {};
+      saveSettings({ cardColors: colors ? { ...others, [account]: colors } : others });
       return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/settings') {
