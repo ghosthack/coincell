@@ -74,7 +74,7 @@ export const SITES = [
     signIn: /^http:\/\/localhost:4708\/(sign-in|step-up)/ },
   { id: 'juniper', name: 'Juniper Card (demo)', match: /^http:\/\/localhost:4709\//, capture: barclays, target: 'demo',   // the same reader as Barclays, on a copy of its layout
     home: 'http://localhost:4709/servicing/accountSummary', loggedIn: /^http:\/\/localhost:4709\/servicing\/accountSummary/,
-    signIn: /^http:\/\/localhost:4709\/servicing\/home/, code: sender('juniper.example') },
+    signIn: /^http:\/\/localhost:4709\/servicing\/(home|accountSummary)/, code: sender('juniper.example') },
 ];
 
 // (Lakeshore's second site is listed with it above; see `follow`.)

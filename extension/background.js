@@ -258,6 +258,8 @@ async function refreshOne(site) {
     }
     await say(site, 'working', 'Reading');
     let r = await sendAndFollow(tab);
+    // The page was replaced under the reader (you finished signing in just then, say): read what is there now.
+    if (!r.ok && /frame with id \d+ was removed|no frame with id/i.test(r.message)) { tab = await settled(tab.id); r = await sendAndFollow(tab); }
     // Some sites keep their logged-in address while showing a sign-in form. So a read that comes back
     // empty is followed by one try at signing in on that very page, and then a second read.
     if (!r.ok && site.signIn && /not logged in|did not (load|send)/i.test(r.message)) {

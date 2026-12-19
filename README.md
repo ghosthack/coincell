@@ -37,6 +37,7 @@ npm run demo                      # http://localhost:4690, then press "Sync now"
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.
 - `npm run demo:verify`: after a sync, compare what was scraped with what the fake institutions really hold.
+- `npm run demo:test-signin`: the two hardest sign-ins only, in under a minute.
 - `npm run demo:test-extension`: test the browser extension end to end against the fake institutions.
 - `npm start`: the dashboard for your real institutions.
 - `npm run sync -- all`: sync every real institution from the command line, or name one.

@@ -32,6 +32,8 @@ function onPage(step, data) {
   // named as one and taking digits), so that an ordinary username box is never mistaken for it.
   const plainlyCode = (i) => i.autocomplete === 'one-time-code' || (/one.?time|otp|verification code|security code|\bpasscode\b/i.test(words(i)) && (['number', 'tel'].includes(i.type) || i.inputMode === 'numeric'));
   const codeBox = inputs.find((i) => i.type !== 'password' && i.autocomplete === 'one-time-code') ?? plain.find((i) => /otp|verif|security.?code|one.?time|\bcode\b/i.test(words(i)));
+  // Some pages take the code in a row of boxes, one digit to a box.
+  const digitBoxes = plain.filter((i) => i.maxLength === 1 || /\bdigit \d+ of \d+/i.test(words(i)));
   const before = pass ? plain.filter((i) => pass.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_PRECEDING) : [];
   // Some sites ask for the code and the password again on one page. That page is a code page: the
   // code goes in its box and the password in the password box. The username is never put in a code box.
@@ -171,6 +173,7 @@ function onPage(step, data) {
     const inForm = el.form ? buttons(el.form).filter((b) => b.type === 'submit' && !helper(b)) : [];
     const button = named ?? inForm[0];
     if (button) button.click(); else el.form?.requestSubmit();
+    return Boolean(button);
   };
   if (step === 'user' && user) { put(user, data.username); if (!user.value) keyed(user, data.username); else nudge(user); send(user); }
   if (step === 'password' && pass) {
@@ -192,10 +195,15 @@ function onPage(step, data) {
   }
   if (step === 'code' && code) {
     tickRemember();
+    if (digitBoxes.length >= 4) {   // one digit each, key by key; the button may only wake up a moment later, so pressing it is a step of its own
+      [...data.code].slice(0, digitBoxes.length).forEach((digit, i) => { const box = digitBoxes[i]; keyed(box, digit); if (box.value.length !== 1) put(box, digit); });
+      return { digits: digitBoxes.length };
+    }
     put(code, data.code);
     if (pass && data.password) { put(pass, data.password); nudge(pass); }   // the page that wants the password again alongside the code
     send(code);
   }
+  if (step === 'code-send' && code) return { went: send(digitBoxes.at(-1) ?? code) };
   // "Remember this device", where offered, means fewer codes and approvals later.
   // The real checkbox is often hidden behind a styled label, so it is ticked through its label when that is what shows.
   function tickRemember() {
@@ -298,7 +306,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       body: JSON.stringify({ host: `${site.id}.signin`, entry: { kind: 'signin', at: new Date().toISOString(), version: chrome.runtime.getManifest().version, has, outline } }) }).catch(() => {});
   };
   const acted = new Set();
-  let since = Date.now(), quiet = 0, calm = 0, shown = false, wentHome = false, patience = 20;   // patience: how many looks (0.7 s apart) a page with nothing to fill in is given
+  let since = Date.now(), quiet = 0, calm = 0, shown = false, wentHome = false, awaitingTap = false, away = 0, patience = 20;   // patience: how many looks (0.7 s apart) a page with nothing to fill in is given
   for (const end = Date.now() + 9 * 60_000; Date.now() < end;) {
     const now = await chrome.tabs.get(tab.id);
     // Normally the address says when you are in. For a site whose address says so even on its sign-in
@@ -316,8 +324,10 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
     if (has === 'blocked') return { ok: false, message: 'Chrome has not been told this extension may fill in this site. Press "Allow sign-in help" in the extension\'s popup.' };
     if (has === 'none' || has === 'elsewhere') {   // still loading, on its way somewhere, or a page with nothing to fill in
       if (has === 'none' && now.status === 'complete') calm++;
+      away = has === 'elsewhere' && now.status === 'complete' ? away + 1 : 0;
+      // (Not while an approval is awaited on the sign-in page: leaving it can call the approval off.)
       // Signed in, but put on some other page of the site (an offer, a notice): go to the page the data is read from, once.
-      if (!wentHome && acted.size && quiet === 8 && site.home && now.status === 'complete' && !whateverTheAddress) { wentHome = true; await note(`${has} (going to the site's home page)`); await chrome.tabs.update(tab.id, { url: site.home }).catch(() => {}); await sleep(2500); continue; }
+      if (!wentHome && acted.size && (awaitingTap ? away : quiet) >= 8 && site.home && now.status === 'complete' && !whateverTheAddress) { wentHome = true; await note(`${has} (going to the site's home page)`); await chrome.tabs.update(tab.id, { url: site.home }).catch(() => {}); await sleep(2500); continue; }
       if (quiet === 12 && now.status === 'complete') await note(`${has} (nothing to fill in)`);
       if (whateverTheAddress && !acted.size && quiet > 14) return { ok: false };   // nothing here to sign in to: the read failed for another reason
       if (++quiet > patience) return { ok: false, message: has === 'elsewhere' ? `Its sign-in page is at ${new URL(now.url).hostname}${new URL(now.url).pathname.slice(0, 60)}, which coincell does not fill in. Log in yourself; it will be read as soon as you are in.` : UNKNOWN };
@@ -345,17 +355,30 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       const asks = await run('outline').then((r) => r[0]?.result?.headings?.[0]).catch(() => '');
       if (!(login.makesCodes && /authenticator|verification app/i.test(asks ?? ''))) await say(`${asks ? `The site says: “${asks}”.` : 'The site asks for a code.'} Type the code here; one that is emailed is entered by itself.`, 'needs-code');
       const authenticator = /authenticator|verification app|totp/i.test(`${asks} ${await run('outline').then((r) => (r[0]?.result?.fields ?? []).filter((f) => f.shown).map((f) => `${f.id} ${f.name} ${f.label}`).join(' ')).catch(() => '')}`);
-      const got = await awaitCode(site, login.inbox, since, authenticator, async () => { const t = await chrome.tabs.get(tab.id).catch(() => null); return Boolean(t) && !isIn(t.url) && (t.status !== 'complete' || (await look()) === 'code'); });
-      if (got.movedOn) { acted.add(has); await say('Signing in'); continue; }   // answered on the site itself: carry on from whatever the page shows now
+      // Where the address says you are in even while signing in, only the page itself can tell. And one
+      // look is not enough: a page between two drawings has no code box for an instant.
+      const at = frame;
+      const stillAsking = async () => {
+        for (let i = 0; i < 2; i++) {
+          const t = await chrome.tabs.get(tab.id).catch(() => null);
+          if (!t || (isIn(t.url) && !whateverTheAddress)) return false;
+          if (t.status !== 'complete' || (await look()) === 'code') return true;
+          if (i === 0) await sleep(1200);
+        }
+        return false;
+      };
+      const got = await awaitCode(site, login.inbox, since, authenticator, stillAsking);
+      if (got.movedOn) { acted.add(has); if (at) actedFrame = at; await say('Signing in'); continue; }   // answered on the site itself: carry on from whatever the page shows now
       if (!got.code) return { ok: false, message: got.message };
       await say('Entering the code');
-      await run('code', { code: got.code, password: login.password });
+      const entered = (await run('code', { code: got.code, password: login.password }))[0]?.result;
+      for (let i = 0, went = !entered?.digits; i < 6 && !went; i++) { await sleep(500); if ((await look()) !== 'code') break; went = Boolean((await run('code-send').catch(() => []))[0]?.result?.went); }
     }
     if (has === 'push') {   // the site wants a tap in its phone app: ask for it, then give you three minutes
       const asks = await run('outline').then((r) => r[0]?.result?.headings?.[0]).catch(() => '');
       await run('push');
       await say(`${asks ? `The site says: “${asks}”.` : ''} Approve the sign-in on your phone.`.trim(), 'needs-approval');
-      patience = 260;
+      patience = 260; awaitingTap = true;
     }
     if (has.startsWith('choose')) {
       const trail = [];
@@ -377,7 +400,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       let went = false;
       for (let i = 0; i < (chosen.cards ? 0 : 6) && !went; i++) { await sleep(600); went = Boolean((await run('go').catch(() => []))[0]?.result?.went); }
       await sleep(1500); await note(`after choosing ${picked} (next pressed: ${went}; ${trail.join(', ')})`);
-      if (picked === 'push') { await say('Approve the sign-in on your phone.', 'needs-approval'); patience = 260; }
+      if (picked === 'push') { await say('Approve the sign-in on your phone.', 'needs-approval'); patience = 260; awaitingTap = true; }
       else await say(picked === 'email' ? 'Asked the site to email a code' : picked === 'text' ? 'Asked the site to text a code' : 'Choosing how the site should reach you');
       since = Date.now();
     }

@@ -47,7 +47,7 @@ try {
     4703: async (t) => { await t.fill('input[name="userId"]', 'demo'); await t.locator('input[name="passcode"]').pressSequentially('copper-demo'); await t.click('button[type="submit"]'); await t.check('input[value="push"]'); await t.click('#device-next'); await t.click('#send-push'); await t.click('#not-now', { timeout: 20_000 }); await t.waitForSelector('[data-field="current-balance"]'); },
     4704: async (t) => { await t.locator('#username').pressSequentially('demo'); await t.click('#next'); await t.fill('#password', 'meridian-demo'); await t.click('#log-in'); await t.fill('#code', await t.locator('#demo-code').innerText()); await t.click('#verify'); await t.waitForSelector('#portfolio'); },
     4708: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'pinecrest-demo'); await t.click('#sign-in'); await t.click('[data-how=app]'); await t.waitForSelector('.account-tile'); },
-    4709: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'juniper-demo'); await t.click('#sign-in'); await t.click('way-row[how=email]'); await t.waitForSelector('#code'); await t.fill('#code', (await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/one-time code is (\d{8})/)[1]); await t.click('#verify'); await t.waitForSelector('.b-card-name'); },
+    4709: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'juniper-demo'); await t.click('#sign-in'); await t.click('way-row[how=email]'); await t.click('#otp-input-0'); await t.keyboard.type((await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/one-time code is (\d{8})/)[1]); await t.click('#verify'); await t.waitForSelector('.b-card-name'); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
@@ -133,7 +133,7 @@ try {
   const codePage = context.pages().find((pg) => /localhost:4704\/login\/code/.test(pg.url()));
   if ((await dash('/api/code', { site: 'kestrel', code: '123456' })).ok) fail('a code must only be accepted for a site that is waiting for one');
   await dash('/api/code', { site: 'meridian', code: await codePage.locator('#demo-code').innerText() });
-  st = await until('the refresh that signs in', settledAll, 150_000);
+  st = await until('the refresh that signs in', settledAll, 240_000);
   console.log('signs in    ->', states(st));
   // Copperleaf's new-device check: coincell tries "another way" and its home-made list, which ignores a
   // program's pick, and must then fall back to the notification rather than press on without a choice.
@@ -154,6 +154,10 @@ try {
 
   const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
   if (!/after choosing email/.test(notes('juniper'))) fail('Juniper offers an email among its rows; coincell should have chosen it'); else console.log('rows        -> juniper was asked for the email, and the code was read from the inbox');
+  // Juniper signs in on the address of its account page, and takes the code in eight boxes of one digit (as Chase does).
+  if (/code again/.test(notes('juniper')) || !/Digit 9 of 9/.test(notes('juniper'))) fail('Juniper\'s code page sits at its logged-in address; coincell should have waited there for the code'); else console.log('digit boxes -> juniper took the code one digit to a box, on a page whose address says you are in');
+  // Pinecrest's approval takes a while, and is called off if its page is left meanwhile.
+  if (/going to the site's home page/.test(notes('pinecrest'))) fail('coincell left the page where Pinecrest waits for the approval'); else console.log('slow tap    -> coincell stayed on the page while Pinecrest waited for the approval');
   if (!/after choosing push/.test(notes('pinecrest')) || /after choosing (text|voice)/.test(notes('pinecrest'))) fail('Pinecrest offers no email; coincell should have chosen its app'); else console.log('rows        -> pinecrest offers no email, and coincell chose the approval in its app');
   const { pressed } = await (await context.request.get('http://localhost:4708/trap')).json();
   if (pressed) fail(`a button that pays or moves money was pressed ${pressed} times`); else console.log('no payments -> Pinecrest\'s "Pay Bill" and "Transfer Money" were never pressed');

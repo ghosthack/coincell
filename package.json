@@ -15,6 +15,7 @@
     "demo:test-insights": "node scripts/test-insights.js",
     "demo:test-dashboard": "node scripts/test-dashboard.js",
     "demo:test-bridge": "node scripts/test-bridge.js",
+    "demo:test-signin": "node scripts/test-signin.js",
     "demo:test-extension": "node scripts/test-extension.js",
     "service": "sh scripts/service.sh"
   },

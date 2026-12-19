@@ -445,8 +445,8 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
   if (path === '/step-up/' && session) {   // no email on offer: a text, a call, or a tap in the site's own app
     if (session.stage === 'ok') return c.redirect('/accountSummary');
     if (method === 'POST') { session.how = form.how; session.sentAt = Date.now(); return c.redirect('/step-up/'); }
-    if (session.how === 'app' && Date.now() - session.sentAt > 4000) { session.stage = 'ok'; return c.redirect('/accountSummary'); }
-    if (session.how === 'app') return c.html('<div class="box"><h2>Check your mobile device</h2><p id="waiting">Open the Pinecrest app to approve this sign in.</p><p>Demo: there is no app, so it is approved by itself after a few seconds.</p></div><script>setTimeout(() => location.reload(), 1500);</script>');
+    if (session.how === 'app' && Date.now() - session.sentAt > 12_000) { session.stage = 'ok'; return c.redirect('/accountSummary'); }
+    if (session.how === 'app') return c.html('<div class="box"><h2>Check your mobile device</h2><p id="waiting">Open the Pinecrest app to approve this sign in.</p><p>Demo: there is no app, so it is approved by itself after twelve seconds, if this page is left open.</p></div><script>setTimeout(() => location.reload(), 1500);</script>');
     if (session.how) return c.html('<div class="box"><h2>Not part of this demo</h2><p>Nothing is texted and nobody is called.</p></div>');
     const way = (how, name, more) => `<button type="button" data-how="${how}" style="display:block;margin:8px 0;width:100%"><span>${name}</span> <span>${more}</span></button>`;
     return c.html(`<div class="box"><h2>Choose a verification method</h2><p>To make sure it's really you, choose an option to verify your identity.</p>
@@ -454,7 +454,8 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
       ${way('app', 'Verify using the Pinecrest mobile app', 'Open the app to approve this sign in and confirm your identity')}<form method="post" action="/step-up/" id="f"><input type="hidden" name="how"></form></div>
       <script>for (const b of document.querySelectorAll('[data-how]')) b.addEventListener('click', () => { const f = document.getElementById('f'); f.how.value = b.dataset.how; f.submit(); });</script>`);
   }
-  if (session && session.stage !== 'ok') { if (path.startsWith('/web-api/')) return c.json({ error: 'UNAUTHENTICATED' }, 401); return c.redirect('/step-up/'); }
+  if (session && session.stage !== 'ok') { if (path === '/accountSummary') session.how = null;   // leaving the page that waits for the approval calls the approval off
+    if (path.startsWith('/web-api/')) return c.json({ error: 'UNAUTHENTICATED' }, 401); return c.redirect('/step-up/'); }
   if (path.startsWith('/web-api/')) {
     if (!session) return c.json({ error: 'UNAUTHENTICATED' }, 401);
     if (path === '/web-api/customers/summary') return c.json({ ok: true });
@@ -513,6 +514,8 @@ createSite({ port: 4709, name: 'Juniper Card', color: '#1b4f9c', handler: (c) =>
   const k = world.accounts.jun, text = (n) => (n < 0 ? `$(${usd(-n).slice(1)})` : usd(n)), base = '/servicing/jserv/xapi/transactionsummary/v1/cards/accounts/55012345';
   const day = (d) => d.toLocaleDateString('en-CA'), now = new Date(), next = new Date(now.getFullYear(), now.getMonth() + (now.getDate() > 17 ? 1 : 0), 17);
   const cycles = Array.from({ length: 12 }, (_, i) => day(new Date(next.getFullYear(), next.getMonth() - 1 - i, 17)));
+  // Signed out, the account page keeps its address and shows the sign-in in a frame (as Chase does), so the address never says whether you are in.
+  const SIGN_IN = `<iframe src="${session ? '/servicing/home/identity' : '/servicing/home'}" title="Sign in" style="width:100%;height:640px;border:0"></iframe>`;
   if (path === '/logout') { c.end(); return c.redirect('/servicing/home'); }
   if (path === '/' || path === '/servicing/home') {
     if (method === 'POST' && form.username === 'demo' && form.password === 'juniper-demo') { c.start({ stage: 'how' }); return c.redirect('/servicing/home/identity'); }
@@ -534,11 +537,22 @@ createSite({ port: 4709, name: 'Juniper Card', color: '#1b4f9c', handler: (c) =>
         this.addEventListener('click', () => { const f = document.getElementById('f'); f.how.value = at('how'); f.submit(); }); } });</script>`);
   }
   if (path === '/servicing/home/code' && session?.stage === 'code') {
-    if (method === 'POST' && form.code === session.code) { session.stage = 'ok'; return c.redirect('/servicing/accountSummary'); }
-    return c.html(`<div class="box"><h2>Enter your one-time code</h2>${method === 'POST' ? '<p class="err">That code is not right.</p>' : ''}<form method="post" action="/servicing/home/code"><label>One-time code<input name="code" id="code" inputmode="numeric" autocomplete="one-time-code"></label><button id="verify">Next</button></form></div>`);
+    // The sign-in lives in a frame on the account page, so once it is done the whole page is loaded again.
+    if (method === 'POST' && form.code === session.code) { session.stage = 'ok'; return c.html('<script>top.location.href = "/servicing/accountSummary";</script>'); }
+    // One box per digit, each inside a component of its own. A box keeps only one character, and Next
+    // stays off until every box has had its digit.
+    return c.html(`<div class="box"><h2>Confirm your identity</h2><h3>Enter your code</h3>${method === 'POST' ? '<p class="err">That code is not right.</p>' : ''}<div style="display:flex;gap:6px">${Array.from({ length: 8 }, (_, i) => `<digit-box at="${i}"></digit-box>`).join('')}</div>
+      <a href="#">Try a different method</a> <next-button></next-button><form method="post" action="/servicing/home/code" id="f"><input type="hidden" name="code"></form></div>
+      <script>const digits = Array(8).fill(''), boxes = [];
+        customElements.define('digit-box', class extends HTMLElement { connectedCallback() { const i = Number(this.getAttribute('at')), root = this.attachShadow({ mode: 'open' });
+          root.innerHTML = '<input type="text" autocomplete="on" style="width:26px;padding:8px" id="otp-input-' + i + '" aria-label="Digit ' + (i + 1) + ' of 8">';
+          const box = boxes[i] = root.querySelector('input');
+          box.addEventListener('input', () => { box.value = box.value.replace(/\\D/g, '').slice(0, 1); digits[i] = box.value; if (box.value) boxes[i + 1]?.focus(); setTimeout(() => { next.disabled = digits.some((d) => !d); }, 400); }); } });
+        let next; customElements.define('next-button', class extends HTMLElement { connectedCallback() { const root = this.attachShadow({ mode: 'open' }); root.innerHTML = '<button type="button" id="verify" disabled>Next</button>'; next = root.querySelector('button');
+          next.addEventListener('click', () => { const f = document.getElementById('f'); f.code.value = digits.join(''); f.submit(); }); } });</script>`);
   }
-  if (session && session.stage !== 'ok') return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.redirect('/servicing/home/identity');
-  if (!session) return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.redirect('/servicing/home');
+  if (session && session.stage !== 'ok') return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.html(SIGN_IN);
+  if (!session) return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.html(SIGN_IN);
   if (path === '/servicing/jserv/accountTile/') return c.json({ balance: text(-k.bal), creditAvailable: usd(k.limit + k.bal), creditLimit: usd(k.limit) });
   if (path === '/servicing/jserv/paymentTile/') return c.json({ status: 'GT_EQ_SB', paymentDueDate: k.statement.dueDate ? mdy(k.statement.dueDate) : null, statementBalance: text(k.statement.balance), statementBalanceDate: k.statement.closeDate ? mdy(k.statement.closeDate) : null });
   if (path === '/servicing/jserv/activityTile/') return c.json({ accntEnding: k.last4, transactionsrowData: [] });
