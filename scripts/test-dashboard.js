@@ -1,0 +1,46 @@
+// The net worth chart's legend switches its parts off and on. Run with: npm run demo:test-dashboard
+// (the demo must not already be running). A path as the first argument also saves pictures there.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-dash-'));
+const server = spawn('node', ['src/server.js'], { env: { ...process.env, COINCELL_DEMO: '1', COINCELL_DATA: tmp }, stdio: ['ignore', 'pipe', 'inherit'] });
+let bad = 0, browser;
+const check = (label, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
+try {
+  await new Promise((resolve, reject) => { server.stdout.on('data', (d) => /running at/.test(d) && resolve()); server.on('exit', () => reject(new Error('the dashboard did not start; is the demo already running?'))); });
+  const day = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA');
+  const account = (id, type, balance, step) => ({ id, name: id, type, balance, history: Array.from({ length: 60 }, (_, i) => ({ date: day(59 - i), balance: balance - (59 - i) * step })) });
+  const sent = await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'harborline', snapshot: { accounts: [
+    account('cash', 'cash', 20000, 50), account('stocks', 'investment', 90000, 300), account('ira', 'retirement', 60000, 100), account('mortgage', 'loan', -50000, 20)] } }) });
+  if (!sent.ok) throw new Error(`import answered ${sent.status}`);
+  browser = await chromium.launch({ channel: 'chromium' });
+  const p = await browser.newPage({ viewport: { width: 1200, height: 900 } }), errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto('http://localhost:4690/');
+  await p.evaluate(() => { localStorage.setItem('figures', 'amounts'); }); await p.reload();
+  await p.getByRole('button', { name: 'By type' }).click();
+  const key = (k) => p.locator(`#nw-legend [data-key="${k}"]`), lines = () => p.locator('#chart svg path[fill="none"]').count(), top = () => p.locator('#chart svg text[text-anchor="end"]').first().evaluate((t) => [...t.parentNode.querySelectorAll('text[text-anchor="end"]')].map((x) => x.textContent));
+  const shot = (name) => process.argv[2] && p.locator('#chart').locator('xpath=..').screenshot({ path: path.join(process.argv[2], `${name}.png`) });
+  await key('net').waitFor(); await shot('nw-all');
+  const before = await lines(), scale = await top();
+  check('four kinds and the total are drawn', before === 5, before);
+  await key('investments').click();
+  check('a click hides one', await lines() === 4 && await key('investments').getAttribute('aria-pressed') === 'false', await lines());
+  await key('net').click(); await shot('nw-some');
+  check('the scale fits what is left', JSON.stringify(await top()) !== JSON.stringify(scale), [scale, await top()]);
+  const box = await p.locator('#chart svg').boundingBox(); await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const tip = await p.locator('.viztip').innerText();
+  check('the tooltip lists only what is shown, with its total', /Cash/.test(tip) && /Total shown/.test(tip) && !/Investments|Net worth/.test(tip), tip);
+  await p.reload(); await key('net').waitFor();
+  check('the choice is remembered', await key('investments').getAttribute('aria-pressed') === 'false' && await lines() === 3, await lines());
+  for (const k of ['cash', 'retirement', 'debt']) await key(k).click();
+  check('the last one cannot be hidden', await lines() === 1, await lines());
+  for (const k of ['investments', 'net', 'cash', 'retirement', 'debt']) if (await key(k).getAttribute('aria-pressed') === 'false') await key(k).click();
+  check('and all of them come back', await lines() === 5, await lines());
+  check('no errors on the page', !errors.length, errors);
+} finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
+console.log(bad ? `${bad} check(s) failed` : 'All checks passed');
+process.exit(bad ? 1 : 0);

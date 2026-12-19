@@ -13,6 +13,7 @@
     "demo:sync": "COINCELL_DEMO=1 node src/sync.js all",
     "demo:verify": "node scripts/verify-fake.js",
     "demo:test-insights": "node scripts/test-insights.js",
+    "demo:test-dashboard": "node scripts/test-dashboard.js",
     "demo:test-extension": "node scripts/test-extension.js",
     "service": "sh scripts/service.sh"
   },

@@ -34,6 +34,7 @@ npm run demo                      # http://localhost:4690, then press "Sync now"
   Lakeshore Home Loans (mortgage) and Pinecrest Savings (shared savings). Their logins are filled in automatically.
 - `npm run demo:sync`: sync every demo institution from the command line (same as the "Sync now" button).
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
+- `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
 - `npm run demo:verify`: after a sync, compare what was scraped with what the fake institutions really hold.
 - `npm run demo:test-extension`: test the browser extension end to end against the fake institutions.
 - `npm start`: the dashboard for your real institutions.

@@ -59,15 +59,37 @@ function crosshair(svg, xs, top, bottom, onMove) {
 
 // ---------- 1. net worth by type (Overview) ----------
 const NW_PARTS = [['cash', 'Cash', 1], ['investments', 'Investments', 2], ['retirement', 'Retirement', 3], ['property', 'Property', 4], ['debt', 'Debt', 5]];
+// Which of them are switched off, remembered in this browser. The legend's names are the switches.
+let nwHidden = new Set((localStorage.getItem('nwHidden') ?? '').split(',').filter(Boolean));
+function nwLegend(box, items, redraw) {
+  const on = items.filter((i) => !nwHidden.has(i.key)), focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  box.replaceChildren(...items.map((i) => {
+    const shown = !nwHidden.has(i.key), last = shown && on.length === 1;   // the last one stays: an empty chart says nothing
+    const b = el('button', { type: 'button', 'data-key': i.key, 'aria-pressed': String(shown), title: last ? 'The last one shown stays on' : `${shown ? 'Hide' : 'Show'} ${i.name}` },
+      el('i', { class: `key${i.line ? ' line' : ''}`, style: `background:${i.color}` }), i.name);
+    b.addEventListener('click', () => {
+      if (last) return;
+      if (shown) nwHidden.add(i.key); else nwHidden.delete(i.key);
+      localStorage.setItem('nwHidden', [...nwHidden].join(','));
+      redraw();
+    });
+    return b;
+  }));
+  if (focused) box.querySelector(`[data-key="${focused}"]`)?.focus();
+}
 window.drawNetWorthByType = function drawNetWorthByType(box, rows, legendBox) {
   const c = begin(box, box.clientHeight || 260);
   if (!c || !rows.length) return;
   const { svg, W, H } = c;
-  const used = NW_PARTS.filter(([k]) => rows.some((r) => r[k]));
-  legend(legendBox, [...used.map(([, name, n]) => ({ name, color: C(n) })), { name: 'Net worth', color: 'var(--text-primary)', line: true }]);
+  const all = NW_PARTS.filter(([k]) => rows.some((r) => r[k])), items = [...all.map(([key, name, n]) => ({ key, name, color: C(n) })), { key: 'net', name: 'Net worth', color: 'var(--text-primary)', line: true }];
+  if (items.every((i) => nwHidden.has(i.key))) nwHidden = new Set();
+  const used = all.filter(([k]) => !nwHidden.has(k)), showNet = !nwHidden.has('net');
+  nwLegend(legendBox, items, () => drawNetWorthByType(box, rows, legendBox));
+  const net = rows.map((r) => NW_PARTS.reduce((sum, [k]) => sum + r[k], 0));   // always the whole of it, whatever is hidden
   const up = used.filter(([k]) => k !== 'debt');
   const tops = rows.map((r) => up.reduce((sum, [k]) => sum + Math.max(0, r[k]), 0));
-  const ticks = niceTicks(Math.min(0, ...rows.map((r) => r.debt)), Math.max(...tops), 5);
+  const debts = used.some(([k]) => k === 'debt') ? rows.map((r) => r.debt) : [], line = showNet ? net : [];
+  const ticks = niceTicks(Math.min(0, ...debts, ...line), Math.max(0, ...tops, ...line), 5);   // the scale fits what is shown
   const m = { t: 10, r: 14, b: 24, l: leftMargin(ticks) };
   const t0 = parseDate(rows[0].date).getTime(), t1 = parseDate(rows.at(-1).date).getTime();
   const xs = rows.map((r) => (t1 === t0 ? (m.l + W - m.r) / 2 : m.l + ((parseDate(r.date).getTime() - t0) / (t1 - t0)) * (W - m.l - m.r)));
@@ -80,13 +102,14 @@ window.drawNetWorthByType = function drawNetWorthByType(box, rows, legendBox) {
   let base = rows.map(() => 0);
   for (const [k, , n] of up) { const top = rows.map((r, i) => base[i] + Math.max(0, r[k])); band(base, top, n); base = top; }
   if (used.some(([k]) => k === 'debt')) band(rows.map(() => 0), rows.map((r) => r.debt), 5);
-  const net = rows.map((r) => NW_PARTS.reduce((sum, [k]) => sum + r[k], 0));
-  svg.append(s('path', { d: linePath(xs.map((x, i) => [x, y(net[i])])), fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  if (showNet) svg.append(s('path', { d: linePath(xs.map((x, i) => [x, y(net[i])])), fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   for (const i of [0, Math.floor(rows.length / 2), rows.length - 1].filter((v, j, a) => a.indexOf(v) === j)) {
     svg.append(s('text', { x: xs[i], y: H - 6, 'text-anchor': i === 0 ? 'start' : i === rows.length - 1 ? 'end' : 'middle' }, fmtDate(rows[i].date, { month: 'short', day: 'numeric' })));
   }
   crosshair(svg, xs, m.t, H - m.b, (ev, i) => showTip(ev, fmtDate(rows[i].date), [
-    ...[...used].reverse().map(([k, name, n]) => ({ color: C(n), name, value: money(rows[i][k]) })), { color: 'var(--text-primary)', name: 'Net worth', value: money(net[i]) }]));
+    ...[...used].reverse().map(([k, name, n]) => ({ color: C(n), name, value: money(rows[i][k]) })),
+    ...(used.length > 1 && used.length < all.length ? [{ name: 'Total shown', value: money(used.reduce((sum, [k]) => sum + rows[i][k], 0)) }] : []),
+    ...(showNet ? [{ color: 'var(--text-primary)', name: 'Net worth', value: money(net[i]) }] : [])]));
 };
 
 // ---------- 2. saved vs market, per month ----------
