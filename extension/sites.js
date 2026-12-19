@@ -50,7 +50,7 @@ export const SITES = [
     home: 'https://www.barclaycardus.com/servicing/accountSummary', loggedIn: /^https:\/\/www\.barclaycardus\.com\/servicing\/accountSummary/,
     signIn: /^https:\/\/(www|cards)\.barclaycardus\.com\//, code: { from: /@([a-z0-9-]+\.)*(barclaycardus|barclaysus|barclays)\.com$/i }, allow: ['https://cards.barclaycardus.com/*'] },
   { id: 'amex', name: 'American Express', match: /^https:\/\/global\.americanexpress\.com\//, capture: amex, target: 'real',
-    home: 'https://global.americanexpress.com/dashboard', loggedIn: /^https:\/\/global\.americanexpress\.com\/(dashboard|overview|activity)/,
+    home: 'https://global.americanexpress.com/overview', loggedIn: /^https:\/\/global\.americanexpress\.com\/(dashboard|overview|activity)/,
     signIn: /^https:\/\/(www|global)\.americanexpress\.com\/([a-z]{2}-[a-z]{2}\/)?(account\/)?(login|logon)/, code: sender('americanexpress.com'), allow: ['https://www.americanexpress.com/*'] },
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
     home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
@@ -84,7 +84,7 @@ export const SITES = [
     home: 'http://localhost:4709/servicing/accountSummary', loggedIn: /^http:\/\/localhost:4709\/servicing\/accountSummary/,
     signIn: /^http:\/\/localhost:4709\/servicing\/(home|accountSummary)/, code: sender('juniper.example') },
   { id: 'sierra', name: 'Sierra Card (demo)', match: /^http:\/\/localhost:4711\//, capture: amex, target: 'demo',   // the same reader as American Express, on a copy of its layout
-    home: 'http://localhost:4711/dashboard', loggedIn: /^http:\/\/localhost:4711\/(dashboard|overview|activity)/, signIn: /^http:\/\/localhost:4711\/en-us\/account\/login/ },
+    home: 'http://localhost:4711/overview', loggedIn: /^http:\/\/localhost:4711\/(dashboard|overview|activity)/, signIn: /^http:\/\/localhost:4711\/en-us\/account\/login/ },
   { id: 'orchard', name: 'Orchard Card (demo)', match: /^http:\/\/localhost:4710\//, capture: apple, target: 'demo',   // the same reader as Apple, on a copy of its layout
     home: 'http://localhost:4710/', loggedIn: /^http:\/\/localhost:4710\// },
 ];

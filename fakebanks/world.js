@@ -45,6 +45,7 @@ export function buildWorld(now = new Date()) {
     pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),
     orc: { ...card('orchard', 'Orchard Card', '5127', -64.2, 7000), later: 480, statements: [] },   // `later`: what is still to be billed of a purchase on installments
     sie: { ...card('sierra', 'Sierra Summit Card', '61004', 0, 9000), statements: [] },   // hardly used: some periods have nothing in them
+    sib: card('sierra', 'Sierra Blue Card', '72009', -31.5, 3000),   // never used in this story
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };

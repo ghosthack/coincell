@@ -619,21 +619,23 @@ createSite({ port: 4710, name: 'Orchard Card', color: '#55595f', handler: (c) =>
 
 // ---------- 4711 Sierra Card (one question per statement period) ----------
 createSite({ port: 4711, name: 'Sierra Card', color: '#00549a', handler: (c) => {
-  const { path, method, session, form, world } = c, a = world.accounts.sie, TOKEN = 'K7Q2M9X4B8R1Z5D', usdOf = (n) => ({ currency: 'USD', amount: n.toFixed(2) });
+  const { path, method, session, form, world } = c, TOKENS = { K7Q2M9X4B8R1Z5D: world.accounts.sie, M3W8J6T2N9C4V7F: world.accounts.sib }, usdOf = (n) => ({ currency: 'USD', amount: n.toFixed(2) });
   if (path === '/logout') { c.end(); return c.redirect('/en-us/account/login'); }
   if (path === '/en-us/account/login') {
-    if (method === 'POST' && form.eliloUserID === 'demo' && form.eliloPassword === 'sierra-demo') { c.start({}); return c.redirect('/dashboard'); }
+    if (method === 'POST' && form.eliloUserID === 'demo' && form.eliloPassword === 'sierra-demo') { c.start({}); return c.redirect('/overview'); }
     return c.html(`<div class="box"><h2>Log in to your account</h2>${method === 'POST' ? '<p class="err">That did not match.</p>' : ''}<form method="post" action="/en-us/account/login"><label>User ID<input name="eliloUserID" id="eliloUserID" autocomplete="username"></label>
       <label>Password<input name="eliloPassword" id="eliloPassword" type="password"></label><button id="loginSubmit">Log In</button></form><p>Demo login: <code>demo</code> / <code>sierra-demo</code></p></div>`, method === 'POST' ? 401 : 200);
   }
   if (path.startsWith('/fn/')) {
     if (!session) return c.json({ error: 'UNAUTHENTICATED' }, 401);
-    const ask = c.body();
-    if (method !== 'POST' || ask.accountToken !== TOKEN || !c.header('one-data-correlation-id')) return c.json({ error: 'BAD_REQUEST' }, 400);
+    const ask = c.body(), a = TOKENS[ask.accountToken], TOKEN = ask.accountToken;
+    if (method === 'POST' && path === '/fn/ReadCardMemberEnrollment.web.v1') return c.json({ isEnrolled: false });
+    if (method === 'POST' && path === '/fn/ReadOverviewInsightsForMember.web.v1') return c.json({ insights: { eligible: true, data: { sections: [{ type: 'CARDS_INSIGHTS', products: Object.entries(TOKENS).map(([accountToken, x]) => ({ accountToken, productDisplayName: x.name, displayAccountNumber: x.last4, hasSupplementaryCards: false })) }] } } });
+    if (method !== 'POST' || !a || !c.header('one-data-correlation-id')) return c.json({ error: 'BAD_REQUEST' }, 400);
     if (path === '/fn/ReadCardAccountVitals.v1') return c.json({ balanceCreditDetails: { balanceDetails: { statementBalanceData: { statementBalance: usdOf(a.statement.balance) }, remainingBalanceData: { remainingBalance: usdOf(a.statement.remaining) }, totalBalanceData: { totalBalance: usdOf(-a.bal) } },
       limitDetails: { creditLimits: { totalLimitData: { totalLimit: usdOf(a.limit) }, availableLimitData: { availableLimit: usdOf(a.limit + a.bal) } } } }, transactions: [] });
     if (/^\/fn\/ReadAccountActivity(\.web)?\.v1$/.test(path)) {
-      const ends = [...a.statements].reverse().slice(0, 7), periods = ends.map((endDate, i) => ({ startDate: a.statements.filter((x) => x < endDate).at(-1) ?? '2026-05-21', endDate, cycleIndex: i + 1 }));
+      const ends = [...(a.statements ?? [])].reverse().slice(0, 7), periods = ends.map((endDate, i) => ({ startDate: a.statements.filter((x) => x < endDate).at(-1) ?? '2026-05-21', endDate, cycleIndex: i + 1 }));
       const recent = ask.view === 'VIEW_BY_DAYS', from = recent ? new Date(Date.parse(world.today) - ask.days * 86_400_000).toISOString().slice(0, 10) : periods.find((x) => x.endDate === ask.statementEndDate)?.startDate;
       if (!from) return c.json({ error: 'NO_SUCH_PERIOD' }, 400);
       const tx = a.tx.filter((t) => t.date > from && t.date <= (recent ? world.today : ask.statementEndDate)).reverse(), page = tx.slice((ask.transactionFilters?.offset ?? 1) - 1).slice(0, 2);   // two at a time, so that paging is needed
@@ -643,9 +645,10 @@ createSite({ port: 4711, name: 'Sierra Card', color: '#00549a', handler: (c) => 
     return c.json({ error: 'NOT_FOUND' }, 404);
   }
   if (!session) return c.redirect('/en-us/account/login');
-  if (path === '/dashboard') return c.html(`<div class="box"><h1>${esc(a.name)}</h1><h3>•••• ${a.last4}</h3><button type="button">Make a Payment</button></div><script>
-    const ask = (name, body) => fetch('/fn/' + name, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'one-data-correlation-id': crypto.randomUUID() }, body: JSON.stringify({ accountToken: '${TOKEN}', ...body }) }).then((r) => r.json());
-    ask('ReadCardAccountVitals.v1').then(() => ask('ReadAccountActivity.v1', { axplocale: 'en-US', view: 'VIEW_BY_DAYS', days: 30 })).then(() => { const i = document.createElement('i'); i.id = 'activity-ready'; document.body.append(i); });</script>`);
+  if (path === '/dashboard') return c.redirect('/overview');   // a card's page cannot be opened directly
+  if (path === '/overview') return c.html(`<div class="box"><h1>Accounts</h1><div id="cards">Loading</div><button type="button">Make a Payment</button></div><script>
+    const ask = (name, body = {}) => fetch('/fn/' + name, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'one-data-correlation-id': crypto.randomUUID() }, body: JSON.stringify(body) }).then((r) => r.json());
+    ask('ReadCardMemberEnrollment.web.v1').then(() => new Promise((r) => setTimeout(r, 900))).then(() => ask('ReadOverviewInsightsForMember.web.v1')).then((d) => { document.getElementById('cards').textContent = d.insights.data.sections[0].products.map((x) => x.productDisplayName).join(', '); const i = document.createElement('i'); i.id = 'activity-ready'; document.body.append(i); });</script>`);
   return false;
 } });
 
