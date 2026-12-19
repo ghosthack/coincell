@@ -21,7 +21,8 @@ const plain = (ref) => { let s = String(ref); for (let i = 0; i < 3; i++) { try 
 export function signLines(lines) {
   if (lines.some((t) => t.amount < 0)) return lines;
   const known = new Set(lines.map((t) => t.after).filter((b) => b != null).map(cents));
-  return lines.map((t, i) => {
+  const seen = new Map();   // which way each payee's money went, on the lines where the balance says
+  const signs = lines.map((t, i) => {
     const size = cents(t.amount), next = lines[i + 1]?.after;   // newest first, so the next line holds the balance before this one
     let sign = 0;
     if (t.after != null) {
@@ -29,9 +30,11 @@ export function signLines(lines) {
       if (next != null && cents(next) === before.in) sign = 1; else if (next != null && cents(next) === before.out) sign = -1;
       else if (known.has(before.in) !== known.has(before.out)) sign = known.has(before.in) ? 1 : -1;
     }
-    if (!sign) sign = /withdraw|debit|payment|pymt|pmt|transfer to|\bto\b/i.test(t.description) ? -1 : 1;   // the oldest line has nothing before it
-    return { ...t, amount: sign * t.amount };
+    if (sign) seen.set(t.description, (seen.get(t.description) ?? 0) + sign);
+    return sign;
   });
+  // The oldest line has no balance before it: go by the same payee's other lines, then by its wording.
+  return lines.map((t, i) => ({ ...t, amount: t.amount * (signs[i] || Math.sign(seen.get(t.description) ?? 0) || (/withdraw|debit|payment|pymt|pmt|transfer to|\bto\b/i.test(t.description) ? -1 : 1)) }));
 }
 
 export default {

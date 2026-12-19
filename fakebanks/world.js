@@ -61,6 +61,9 @@ export function buildWorld(now = new Date()) {
   };
   const value = (a, n) => cents(a.cash + Object.entries(a.pos).reduce((s, [sym, p]) => s + p.sh * price(sym, n), 0));
 
+  // A bill that comes once a year, from before this household's story starts: the last one was paid in two equal parts.
+  for (const [date, amount] of [['2024-10-08', 2753.4], ['2025-10-28', 2791.18]]) { A.pin.bal = cents(A.pin.bal + amount); post('pin', date, 'EXAMPLE COUNTY PROPERTY TAX', -amount, 'ACH'); }
+
   const later = new Map(); // date -> things that post after a processing delay
   const schedule = (d, days, fn) => { const k = iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days)); later.set(k, [...(later.get(k) ?? []), fn]); };
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -87,6 +90,7 @@ export function buildWorld(now = new Date()) {
     }
     if (dom === 6) { post('chk', date, 'Transfer to Pinecrest ••6604', -600, 'Transfer'); schedule(d, 1, (dt) => post('pin', dt, 'Transfer from Harborline ••4471', 600, 'Transfer')); }
     if (dom === 9) post('pin', date, 'DEPOSIT J SAMPLE PAYROLL', 1800, 'Deposit');
+    if (date === '2026-10-14' || date === '2026-10-15') post('pin', date, 'EXAMPLE COUNTY PROPERTY TAX', -1437, 'ACH');
     if (dom === 13) post('pnc', date, 'EXAMPLE WIRELESS', -42, 'Purchase');
     if (dom === 25 && A.pnc.bal < 0) { const due = -A.pnc.bal; post('pnc', date, 'CARD AUTOPAY RECEIVED', due, 'Payment'); post('pin', date, 'PINECREST CARD AUTOPAY', -due, 'ACH'); }
     if (dom % 7 === 4) post('pin', date, 'OTHER BANK CARD PAYMENT', -cents(90 + r() * 80), 'ACH');   // a card of someone else in the household, not connected here

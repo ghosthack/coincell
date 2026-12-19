@@ -47,8 +47,47 @@ function classify(t) {
   return {};
 }
 
+// ---------- bills that come once a year ----------
+/**
+ * Property tax, insurance, a membership: the same payee, about a year apart, for about the same
+ * total. Payments within three weeks of each other are one bill paid in parts. Seen twice, it must be
+ * within 10% and not small change (two dinners a year apart are not a bill); seen three times, within 25%. A payee that is also paid at other times is left alone,
+ * unless those payments follow the same yearly rhythm (two installments, months apart).
+ */
+function findYearly(txns) {
+  const payees = new Map(), now = today(), out = [];
+  for (const t of txns) {
+    if (!liquid(t.account_type) || t.transfer_id || t.amount >= 0) continue;
+    const key = `${t.account_id}|${merchant(t.description)}`;
+    payees.set(key, [...(payees.get(key) ?? []), t]);
+  }
+  for (const list of payees.values()) {
+    const bills = [];
+    for (const t of list) {
+      const b = bills.at(-1);
+      if (b && dayNum(t.date) - dayNum(b.date) <= 21) { b.parts.push(t); b.total = r2(b.total - t.amount); } else bills.push({ date: t.date, parts: [t], total: -t.amount });
+    }
+    const used = new Set(), chains = [];
+    for (const b of bills) {
+      const chain = chains.find((c) => { const gap = dayNum(b.date) - dayNum(c.at(-1).date); return gap >= 330 && gap <= 400 && Math.abs(b.total / c.at(-1).total - 1) <= 0.25; });
+      if (chain) chain.push(b); else chains.push([b]);
+    }
+    const steady = (c) => c.length >= 3 || (c.length === 2 && c[1].total >= 50 && Math.abs(c[1].total / c[0].total - 1) <= 0.1);
+    const repeated = chains.filter((c) => steady(c) && dayNum(now) - dayNum(c.at(-1).date) <= 400);
+    for (const c of repeated) for (const b of c) used.add(b);
+    if (!repeated.length || repeated.length > 4 || bills.some((b) => !used.has(b) && b.date > addDays(repeated[0][0].date, 30))) continue;
+    for (const c of repeated) {
+      const last = c.at(-1), prev = c.at(-2), t = last.parts[0], change = last.total / prev.total - 1;
+      out.push({ account_id: t.account_id, account: t.account_name, merchant: merchant(t.description), sign: -1, cadence: 'year', perYear: 1, gap: 365, count: c.length, amount: last.total, variable: false, annual: last.total,
+        lastDate: last.parts.at(-1).date, next: addMonths(last.date, 12), status: 'active', note: `${last.parts.length > 1 ? `in ${last.parts.length} parts, ` : ''}${Math.abs(change) < 0.005 ? 'same as before' : `${change > 0 ? 'up' : 'down'} ${(Math.abs(change) * 100).toFixed(1)}%`}`,
+        transfer: false, other_type: null, other_account: null, parts: last.parts.map((p) => p.id) });
+    }
+  }
+  return out;
+}
+
 // ---------- 1 + 2: savings rate, and why net worth changed ----------
-function monthly(txns, networth) {
+function monthly(txns, networth, yearly) {
   const months = new Map();
   const flows = [];
   for (const t of txns) {
@@ -77,7 +116,14 @@ function monthly(txns, networth) {
   const full = rows.filter((m) => m.month < today().slice(0, 7)).slice(0, 3);
   const inc = full.reduce((s, m) => s + m.income + m.contributions, 0);
   const avg = (k) => full.reduce((s, m) => s + m[k], 0) / full.length;
-  return { months: rows, trailing: full.length && inc ? { months: full.length, rate: full.reduce((s, m) => s + m.saved, 0) / inc, saved: avg('saved'), spending: avg('spending'), principal: avg('principal') } : null };
+  if (!full.length || !inc) return { months: rows, trailing: null };
+  // A yearly bill counts for a twelfth in every month, not all at once in the month it was paid.
+  // The months themselves are left as they were, since that is what really happened in them.
+  const inFull = new Set(yearly.flatMap((y) => y.parts)), keys = new Set(full.map((m) => m.month));
+  const paid = txns.filter((t) => inFull.has(t.id) && keys.has(t.date.slice(0, 7))).reduce((s, t) => s - t.amount, 0) / full.length;
+  const spread = yearly.reduce((s, y) => s + y.annual, 0) / 12 - paid;   // what to add to an average month
+  const saved = avg('saved') - spread;
+  return { months: rows, trailing: { months: full.length, rate: saved / (inc / full.length), saved, spending: avg('spending') + spread, principal: avg('principal'), yearly: yearly.length } };
 }
 
 // ---------- 3: spending by category and merchant ----------
@@ -150,7 +196,7 @@ function findSeries(txns) {
 }
 
 // ---------- 5: cash runway ----------
-function runway(series, accounts, cfg) {
+function runway(series, accounts, cfg, yearly) {
   const cash = accounts.filter((a) => a.type === 'cash');
   if (!cash.length) return null;
   const count = (a) => series.filter((s) => s.account_id === a.id).length;
@@ -162,6 +208,7 @@ function runway(series, accounts, cfg) {
       if (d > now) events.push({ date: d, label: s.merchant + (s.variable ? ' (estimate)' : ''), amount: s.sign * s.amount });
     }
   }
+  for (const y of yearly) if (y.account_id === acct.id && y.next > now && y.next <= end) events.push({ date: y.next, label: `${y.merchant} (yearly, estimate)`, amount: -y.amount });
   for (const a of accounts) { // what the cards and loans themselves say is due
     if (!(a.due_amount > 0) || !a.due_date) continue;
     for (let d = a.due_date < now ? now : a.due_date, i = 0; d <= end && i < (a.type === 'loan' ? 3 : 1); d = addMonths(d), i++) {
@@ -201,9 +248,10 @@ function allocation(holdings, cfg) {
 }
 
 // ---------- 7: things that look wrong ----------
-function anomalies(txns, accounts) {
+function anomalies(txns, accounts, yearly) {
   const now = today(), recent = addDays(now, -45), out = [];
   const spend = txns.filter((t) => liquid(t.account_type) && !t.transfer_id && t.amount < 0);
+  const inParts = new Set(yearly.flatMap((y) => y.parts));   // a yearly bill paid in equal parts is not a doubled charge
   const byMerchant = new Map();
   for (const t of spend) { const k = merchant(t.description); byMerchant.set(k, [...(byMerchant.get(k) ?? []), t]); }
   for (const [name, list] of byMerchant) {
@@ -219,7 +267,7 @@ function anomalies(txns, accounts) {
     const twins = list.filter((b, i) => i > 0 && list[i - 1].account_id === b.account_id && list[i - 1].amount === b.amount && dayNum(b.date) - dayNum(list[i - 1].date) <= 1).length;
     for (let i = 1; i < list.length; i++) {
       const a = list[i - 1], b = list[i];
-      if (twins <= 2 && b.date > recent && a.account_id === b.account_id && a.amount === b.amount && -b.amount >= 10 && dayNum(b.date) - dayNum(a.date) <= 1) {
+      if (!inParts.has(b.id) && twins <= 2 && b.date > recent && a.account_id === b.account_id && a.amount === b.amount && -b.amount >= 10 && dayNum(b.date) - dayNum(a.date) <= 1) {
         out.push({ date: b.date, kind: 'Possible duplicate', account: b.account_name, description: b.description, amount: b.amount, note: `Same amount charged twice${a.date === b.date ? ' on the same day' : ' on consecutive days'}` });
       }
     }
@@ -359,6 +407,12 @@ function advice(d, accounts, cfg) {
       + (deposit ? ` Pointing the ${$(deposit)} monthly deposit at ${under.name} closes the gap gradually without selling anything.` : ' Directing new deposits there closes the gap without selling.'));
   }
   for (const h of d.allocation.top.filter((x) => x.single && x.share > 0.1)) say('idea', 'One stock is a large share', `${h.symbol} is ${(h.share * 100).toFixed(0)}% of your investments.`);
+  for (const y of d.recurring.filter((r) => r.cadence === 'year')) {
+    const days = dayNum(y.next) - dayNum(today());
+    if (days > 60 || days < -30) continue;
+    const from = accounts.find((a) => a.id === y.account_id), onCard = from?.type === 'credit', short = onCard ? 0 : y.amount - (from?.balance ?? 0);
+    say(short > 0 ? 'action' : 'idea', days >= 0 ? 'A yearly bill is coming up' : 'A yearly bill is due about now', `${y.merchant} took ${$(y.amount)} from ${y.account} last year and is expected around ${y.next}.` + (short > 0 ? ` That account is ${$(short)} short of it today.` : onCard ? ' Cancel before then if you no longer want it.' : ' That account can cover it today.'));
+  }
   const changed = d.recurring.filter((r) => r.status === 'price change' || r.status === 'new');
   if (changed.length) say('idea', 'Subscriptions changed', `${changed.map((r) => `${r.merchant} (${r.status === 'new' ? 'new' : 'price went up'}, ${$(r.annual)} a year)`).join('; ')}. Worth confirming each is still wanted.`);
   const fees = d.anomalies.filter((x) => x.kind === 'Fee');
@@ -368,7 +422,7 @@ function advice(d, accounts, cfg) {
     const s = l.scenarios[Math.floor(l.scenarios.length / 2)];
     if (s) say('idea', 'Extra mortgage payments go a long way', `Adding ${$(s.extra)} a month to ${l.name} finishes it ${Math.floor(s.monthsSaved / 12)} years ${s.monthsSaved % 12} months sooner and saves ${$(s.interestSaved)} in interest. At ${(l.rate * 100).toFixed(2)}% that is a guaranteed return of the same rate; compare it with what you expect from investing instead.`);
   }
-  if (d.trailing) say(d.trailing.rate >= 0.2 ? 'good' : 'idea', d.trailing.rate >= 0.2 ? 'Savings rate is strong' : 'Savings rate is below 20%', `You kept ${(d.trailing.rate * 100).toFixed(0)}% of income over the last ${d.trailing.months} full months (${$(d.trailing.saved)} a month).` + (d.projection?.reach.mid ? ` At that pace and a ${(cfg.returns.mid * 100).toFixed(0)}% real return, investments could cover your spending around ${d.projection.reach.mid}.` : ''));
+  if (d.trailing) say(d.trailing.rate >= 0.2 ? 'good' : 'idea', d.trailing.rate >= 0.2 ? 'Savings rate is strong' : 'Savings rate is below 20%', `You kept ${(d.trailing.rate * 100).toFixed(0)}% of income over the last ${d.trailing.months} full months${d.trailing.yearly ? ', with yearly bills spread over the year' : ''} (${$(d.trailing.saved)} a month).` + (d.projection?.reach.mid ? ` At that pace and a ${(cfg.returns.mid * 100).toFixed(0)}% real return, investments could cover your spending around ${d.projection.reach.mid}.` : ''));
   const order = { action: 0, idea: 1, good: 2 };
   return out.sort((a, b) => order[a.tone] - order[b.tone]);
 }
@@ -377,16 +431,17 @@ export function getInsights() {
   const cfg = loadConfig();
   const txns = allTransactions(), accounts = getAccounts(), networth = getNetWorth();
   const series = findSeries(txns);
-  const recurring = series.filter((s) => s.sign < 0 && !s.transfer).sort((a, b) => b.annual - a.annual);
+  const yearly = findYearly(txns);
+  const recurring = [...series.filter((s) => s.sign < 0 && !s.transfer), ...yearly].sort((a, b) => b.annual - a.annual);
   const d = {
     asOf: networth.at(-1)?.date ?? null,
-    ...monthly(txns, networth),
+    ...monthly(txns, networth, yearly),
     spending: spending(txns, cfg),
     recurring,
     recurringAnnual: r2(recurring.filter((s) => s.status !== 'stopped').reduce((s, x) => s + x.annual, 0)),
-    runway: runway(series, accounts, cfg),
+    runway: runway(series, accounts, cfg, yearly),
     allocation: allocation(getHoldings(), cfg),
-    anomalies: anomalies(txns, accounts),
+    anomalies: anomalies(txns, accounts, yearly),
     debt: debt(accounts, txns, cfg),
   };
   d.flow = moneyFlow(txns, cfg, d.months);

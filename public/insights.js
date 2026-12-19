@@ -16,7 +16,7 @@ window.loadInsights = async function loadInsights() {
   const active = d.recurring.filter((r) => r.status !== 'stopped');
   const changed = d.recurring.filter((r) => r.status !== 'active').length;
   $('ins-tiles').replaceChildren(
-    tile('Savings rate', d.trailing ? pct(d.trailing.rate, 0) : '–', d.trailing ? `${money(d.trailing.saved)} a month, last ${d.trailing.months} full months` : 'needs one full month'),
+    tile('Savings rate', d.trailing ? pct(d.trailing.rate, 0) : '–', d.trailing ? `${money(d.trailing.saved)} a month, last ${d.trailing.months} full months${d.trailing.yearly ? ', yearly bills spread' : ''}` : 'needs one full month'),
     tile('Lowest balance ahead', d.runway ? money(d.runway.low.balance) : '–', d.runway ? `${d.runway.warn ? '⚠ below your ' + money(d.runway.threshold, { maximumFractionDigits: 0 }) + ' line, ' : ''}${d.runway.account}, ${shortDate(d.runway.low.date)}` : ''),
     tile('Recurring bills', `${money(d.recurringAnnual, { maximumFractionDigits: 0 })} a year`, `${active.length} active${changed ? `, ${changed} changed recently` : ''}`),
     tile('Card utilisation', pct(d.debt.utilization, 0), d.debt.cards.length ? `of ${money(d.debt.cards.reduce((s, c) => s + (c.limit ?? 0), 0), { maximumFractionDigits: 0 })} in limits` : 'no cards'),
@@ -59,8 +59,8 @@ window.loadInsights = async function loadInsights() {
     { label: 'Total', num: true, title: 'The percentage is the share of the payees listed here', get: (r) => withShare(money(r.total), r.total, d.spending.merchants.reduce((s, m) => s + m.total, 0)) },
   ], d.spending.merchants, 'No spending yet.');
 
-  const every = { month: 'Monthly', 'half month': 'Twice a month', week: 'Weekly' };
-  const status = (r) => r.status === 'active' ? '' : tag(r.status === 'price change' ? `Price changed, ${r.note.replace(/^was ([\d.]+)/, (m, a) => 'was ' + money(Number(a)))}`
+  const every = { month: 'Monthly', 'half month': 'Twice a month', week: 'Weekly', year: 'Yearly' };
+  const status = (r) => r.cadence === 'year' ? tag(r.note[0].toUpperCase() + r.note.slice(1)) : r.status === 'active' ? '' : tag(r.status === 'price change' ? `Price changed, ${r.note.replace(/^was ([\d.]+)/, (m, a) => 'was ' + money(Number(a)))}`
     : r.status === 'new' ? `New, first charged ${shortDate(r.note.slice(-10))}` : `Stopped, last seen ${shortDate(r.note.slice(-10))}`);
   $('ins-recurring-total').textContent = d.recurring.length ? `${money(d.recurringAnnual)} a year across ${active.length} active` : '';
   table($('ins-recurring'), [
@@ -69,7 +69,7 @@ window.loadInsights = async function loadInsights() {
     { label: 'How often', get: (r) => every[r.cadence], cls: 'muted' },
     { label: 'Amount', num: true, get: (r) => (r.variable ? '≈ ' : '') + money(r.amount) },
     { label: 'Per year', num: true, title: 'The percentage is the share of all recurring bills', get: (r) => (r.status === 'stopped' ? '–' : withShare(money(r.annual), r.annual, d.recurringAnnual)) },
-    { label: 'Next expected', get: (r) => (r.status === 'stopped' ? '–' : shortDate(r.next)), cls: 'muted' },
+    { label: 'Next expected', get: (r) => (r.status === 'stopped' ? '–' : r.cadence === 'year' ? monthYear(r.next) : shortDate(r.next)), cls: 'muted' },
   ], d.recurring, 'Nothing recurring found yet. It takes about three months of history.');
 
   const rw = d.runway;
