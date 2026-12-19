@@ -1,5 +1,5 @@
 // Runs the site scripts in your tabs and hands what they collect to coincell on this computer.
-import { SITES, TARGETS, siteFor, targetFor } from './sites.js';
+import { SITES, TARGETS, siteFor, targetFor, wholeSite } from './sites.js';
 import { signIn, describe, midway } from './signin.js';
 
 async function post(base, path, body) {
@@ -176,24 +176,35 @@ async function sendAndFollow(tab) {
 }
 
 // ---- recording: learn how an unknown site is built, without keeping any of its values ----
-const scriptIds = (origin) => { const key = origin.replace(/[^a-z0-9]/gi, '_'); return [`rec_main_${key}`, `rec_relay_${key}`]; };
+const scriptIds = (pattern) => { const key = pattern.replace(/[^a-z0-9]/gi, '_'); return [`rec_main_${key}`, `rec_relay_${key}`]; };
 async function setRecording(tab, on) {
-  const origin = new URL(tab.url).origin, [mainId, relayId] = scriptIds(origin);
+  const pattern = wholeSite(tab.url), [mainId, relayId] = scriptIds(pattern);
+  // Chrome's question about the site can close the popup, so the waiting for your answer happens here.
+  for (let i = 0; on && !(await chrome.permissions.contains({ origins: [pattern] })); i++) {
+    if (i >= 120) return { ok: false, recording: false };
+    await new Promise((r) => setTimeout(r, 500));
+  }
   const { recording = {} } = await chrome.storage.local.get('recording');
   await chrome.scripting.unregisterContentScripts({ ids: [mainId, relayId] }).catch(() => {});
   if (on) {
     await chrome.scripting.registerContentScripts([
-      { id: mainId, matches: [`${origin}/*`], js: ['record-main.js'], world: 'MAIN', runAt: 'document_start' },
-      { id: relayId, matches: [`${origin}/*`], js: ['record-relay.js'], runAt: 'document_start' },
+      { id: mainId, matches: [pattern], js: ['record-main.js'], world: 'MAIN', runAt: 'document_start' },
+      { id: relayId, matches: [pattern], js: ['record-relay.js'], runAt: 'document_start' },
     ]);
-    // Start on the page that is already open too, so nothing needs reloading.
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['record-relay.js'] });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['record-main.js'], world: 'MAIN' });
-    recording[origin] = true;
-  } else delete recording[origin];
+    // Start on the pages that are already open too, so nothing needs reloading.
+    for (const t of await chrome.tabs.query({ url: pattern })) {
+      await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['record-relay.js'] }).catch(() => {});
+      await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['record-main.js'], world: 'MAIN' }).catch(() => {});
+    }
+    recording[pattern] = true;
+  } else delete recording[pattern];
   await chrome.storage.local.set({ recording });
+  // The icon says so while anything is being recorded, popup open or not.
+  await chrome.action.setBadgeBackgroundColor({ color: '#c0362c' });
+  await chrome.action.setBadgeText({ text: Object.keys(recording).length ? 'REC' : '' });
   return { ok: true, recording: Boolean(on) };
 }
+globalThis.coincellTest = { setRecording };   // for scripts/test-extension.js; pages cannot reach this worker
 
 // ---- the bridge: the dashboard asks, this does it ----
 // The extension keeps a request open to each coincell it can reach; a command is the answer.

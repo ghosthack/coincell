@@ -14,6 +14,8 @@
 //   4705 Lakeshore Home Loans  password + security question, payment history split into principal/interest/escrow
 //   4707 Lakeshore Servicing  the second site of the same servicer: the rate and payment history,
 //                          reached from the first site's "Account Details" button
+//   4708 Pinecrest Savings  accounts as tiles, opened inside one page; amounts without a sign, references
+//                          wrapped in address encoding, "View More Transactions", a card by balance only
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -29,6 +31,8 @@ const TTL = 15 * 60_000;
 const mailbox = [];
 // One-time passes from Lakeshore's first site to its servicing site.
 const handovers = new Map();
+// How often a button that pays or moves money was pressed on Pinecrest. It must stay at nothing.
+const pressed = { count: 0 };
 const deliver = (name, email, subject, text) => { mailbox.unshift({ id: randomUUID(), name, email, subject, text, at: new Date().toISOString() }); mailbox.length = Math.min(mailbox.length, 50); };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const usd = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -421,6 +425,57 @@ createSite({ port: 4707, name: 'Lakeshore Servicing', color: '#2c3e50', handler:
       ${[...m.tx].reverse().map((t) => `<tr><td>${mdy(t.date)}</td><td>${t.id}</td><td class="r">${usd(t.total)}</td><td class="r">${usd(t.principal)}</td><td class="r">${usd(t.interest)}</td><td class="r">${usd(t.escrow)}</td><td class="r">${usd(t.balanceAfter)}</td></tr>`).join('')}
       </tbody></table></div>`);
   }
+  return false;
+} });
+
+// ---------- 4708 Pinecrest Savings (tiles in one page, unsigned amounts) ----------
+createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (c) => {
+  const { path, method, session, form, world } = c;
+  const a = world.accounts.pin, card = world.accounts.pnc;
+  const REF = 'Zk3+pQ7vL9/xT2mW8sBd4HnYc6RfJ1gUaE5oNiK0qVw=', CARD = 'Hq8LrT4bXz2NvC7+wPd9KfSj3MgYe6UaRo1IiB5tDkE=';
+  const wrapped = `/deposits/accounts/${encodeURIComponent(REF)}`;
+  if (path === '/logout') { c.end(); return c.redirect('/sign-in'); }
+  if (path === '/sign-in') {
+    if (method === 'POST' && form.username === 'demo' && form.password === 'pinecrest-demo') { c.start({ stage: 'ok' }); return c.redirect('/accountSummary'); }
+    return c.html(`<div class="box"><h2>Sign in</h2>${method === 'POST' ? '<p class="err">That did not match.</p>' : ''}<form method="post" action="/sign-in"><label>Username<input name="username" id="username" autocomplete="username"></label>
+      <label>Password<input name="password" id="password" type="password"></label><button id="sign-in">Sign in</button></form><p>Demo login: <code>demo</code> / <code>pinecrest-demo</code></p></div>`, method === 'POST' ? 401 : 200);
+  }
+  if (path.startsWith('/web-api/')) {
+    if (!session) return c.json({ error: 'UNAUTHENTICATED' }, 401);
+    if (path === '/web-api/customers/summary') return c.json({ ok: true });
+    if (path === `/web-api${wrapped}`) return c.json({ accountReferenceId: REF, currentBalance: a.bal, availableBalance: a.bal, lastFourAccountDigits: a.last4, ownershipType: 'Joint', retirementAccountIndicator: false, product: { productName: a.name } });
+    if (path === `/web-api/protected/410077${wrapped}/transactions`) {
+      let after = a.bal;
+      const all = [...a.tx].reverse().map((t) => { const line = { transactionOverview: { transactionDate: t.date, transactionTitle: t.type, category: t.type, transactionAmount: Math.abs(t.amount), accountBalance: after }, transactionId: randomUUID(), transactionStatus: 'posted', statementDescription: t.desc }; after = Math.round((after - t.amount) * 100) / 100; return line; });
+      const from = Number(c.url.searchParams.get('pagingKey')) || 0, page = all.slice(from, from + 25);
+      return c.json({ posted: page, postedTransactionTotalCount: all.length, postedTransactionCount: page.length, ...(from + 25 < all.length ? { nextURL: `${path}?limit=25&pagingKey=${from + 25}` } : {}) });
+    }
+    return c.json({ error: 'NOT_FOUND' }, 404);
+  }
+  if (!session) return c.redirect('/sign-in');
+  if (path === '/' || path === '/accountSummary' || path.startsWith('/Bank/')) {
+    if (path === '/') return c.redirect('/accountSummary');
+    const tile = (ref, name, last4, label, balance, isCard) => `<div class="account-tile box" id="account-${ref}"><div class="primary-detail__identity" role="link">${isCard ? `<img class="primary-detail__identity__img" alt="${esc(name)}" width="1" height="1">` : `<div class="primary-detail__identity__name">${esc(name)}</div>`}
+      <div class="primary-detail__identity__account-number">...${last4}</div></div><div class="primary-detail__balance"></div><span class="sr-only">${label}: ${usd(balance)}</span><div class="labels__balance">${label}</div>
+      ${isCard ? '<div class="virtualCard"></div><button class="action-button" data-trap>Pay Bill</button>' : '<button class="action-button" data-trap>Transfer Money</button>'} <button class="action-button" data-open="${ref}">View Account</button></div>`;
+    return c.html(`<div id="app"></div><script>
+      const app = document.getElementById('app'), SUMMARY = ${JSON.stringify(tile(REF, a.name, a.last4, 'AVAILABLE BALANCE', a.bal, false) + tile(CARD, card.name, card.last4, 'CURRENT BALANCE', -card.bal, true)).replace(/</g, '\\u003c')};
+      const draw = async () => {
+        app.innerHTML = '';
+        if (location.pathname === '/accountSummary') { await fetch('/web-api/customers/summary'); await new Promise((r) => setTimeout(r, 400)); app.innerHTML = SUMMARY; return; }
+        await fetch('/web-api${wrapped}');
+        app.innerHTML = '<div class="box"><table><tbody id="rows"></tbody></table><div class="viewmore-transactions"><a href="#" class="viewmore-transactions__title">View More Transactions</a></div></div>';
+        let next = '/web-api/protected/410077${wrapped}/transactions?limit=25&withFutureDeposits=true';
+        const more = async () => { const d = await (await fetch(next)).json(); for (const t of d.posted) { const tr = document.createElement('tr'); for (const v of [t.transactionOverview.transactionDate, t.statementDescription, t.transactionOverview.transactionAmount]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); } document.getElementById('rows').append(tr); } next = d.nextURL; if (!next) document.querySelector('.viewmore-transactions').remove(); };
+        document.querySelector('.viewmore-transactions__title').addEventListener('click', (e) => { e.preventDefault(); more(); });
+        more();
+      };
+      app.addEventListener('click', (e) => {
+        if (e.target.closest('[data-trap]')) { fetch('/trap', { method: 'POST' }); return; }   // nothing that moves money may ever be pressed
+        const ref = e.target.closest('[data-open]')?.dataset.open; if (ref) { history.pushState({}, '', '/Bank/' + encodeURIComponent(encodeURIComponent(ref))); draw(); } });
+      addEventListener('popstate', draw); draw();</script>`);
+  }
+  if (path === '/trap') { if (method === 'POST') pressed.count++; return c.json({ pressed: pressed.count }); }
   return false;
 } });
 

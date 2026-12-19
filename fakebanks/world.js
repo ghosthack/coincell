@@ -40,6 +40,8 @@ export function buildWorld(now = new Date()) {
     brk: inv('Individual Brokerage', 'BROKERAGE', 'Z31-553318', 120.5, { VTI: { sh: 60, cost: 15900 }, VXUS: { sh: 120, cost: 7900 }, AAPL: { sh: 25, cost: 4100 } }),
     ira: inv('Roth IRA', 'ROTH_IRA', 'R18-220764', 35.1, { VTI: { sh: 40, cost: 10300 }, BND: { sh: 90, cost: 6700 } }),
     mtg: { inst: 'lakeshore', name: 'Home Mortgage', number: '0044871236', bal: -291400, rate: 0.0625, pi: 1970.3, escrow: 420, escrowBal: 1900, tx: [], nextDue: null },
+    pin: bank('pinecrest', 'Pinecrest Performance Savings', '6604', 9000),          // shared by the household
+    pnc: bank('pinecrest', 'Pinecrest Quick Card', '2219', -48.2),                 // its site shows this one by balance only
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
   const post = (key, date, desc, amount, type) => {
@@ -72,7 +74,7 @@ export function buildWorld(now = new Date()) {
     if (dom === 1) post('chk', date, 'PINEWOOD APARTMENTS RENT', -1450, 'ACH'); // rents where they live, owns another property
     if (dom === 1) { // mortgage: one debit from checking, split by the servicer into principal, interest and escrow
       const m = A.mtg, total = cents(m.pi + m.escrow);
-      post('chk', date, 'LAKESHORE HOME LOANS MTG PYMT', -total, 'ACH');
+      post(date < '2026-11-01' ? 'chk' : 'pin', date, 'LAKESHORE HOME LOANS MTG PYMT', -total, 'ACH');   // the mortgage payment was moved to another bank in November
       m.nextDue = iso(new Date(d.getFullYear(), d.getMonth() + 1, 1));
       schedule(d, 1, (dt) => {
         const interest = cents((-m.bal * m.rate) / 12), principal = cents(m.pi - interest);
@@ -80,6 +82,10 @@ export function buildWorld(now = new Date()) {
         m.tx.push({ id: `PMT${String(m.tx.length + 1).padStart(4, '0')}`, date: dt, total, principal, interest, escrow: m.escrow, balanceAfter: -m.bal });
       });
     }
+    if (dom === 6) { post('chk', date, 'Transfer to Pinecrest ••6604', -600, 'Transfer'); schedule(d, 1, (dt) => post('pin', dt, 'Transfer from Harborline ••4471', 600, 'Transfer')); }
+    if (dom === 9) post('pin', date, 'DEPOSIT J SAMPLE PAYROLL', 1800, 'Deposit');
+    if (dom % 7 === 4) post('pin', date, 'OTHER BANK CARD PAYMENT', -cents(90 + r() * 80), 'ACH');   // a card of someone else in the household, not connected here
+    if (dom === dim) post('pin', date, 'MONTHLY INTEREST PAID', cents((A.pin.bal * 0.034) / 12), 'Interest');
     if (dom === 3) { // monthly investing: money leaves checking today, arrives at the broker tomorrow
       post('chk', date, 'MERIDIAN WEALTH ACH TRANSFER', -400, 'ACH');
       schedule(d, 1, (dt, dn) => { deposit('brk', dt, 400, 'Electronic funds transfer from bank ••4471'); buy('brk', dt, dn, 'VTI', 400); });

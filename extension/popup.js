@@ -1,4 +1,4 @@
-import { SITES, TARGETS, siteFor } from './sites.js';
+import { SITES, TARGETS, siteFor, wholeSite } from './sites.js';
 
 const $ = (id) => document.getElementById(id);
 $('version').textContent = chrome.runtime.getManifest().version;
@@ -54,7 +54,7 @@ paintAllow();
 $('allow').addEventListener('click', async () => { await chrome.permissions.request({ origins: needed }); paintAllow(); });
 
 // The site recorder: Rec starts it, Pause stops it for now; Rec again carries on in the same recording.
-let recording = Boolean(origin && ((await chrome.storage.local.get('recording')).recording ?? {})[origin]);
+let recording = Boolean(origin && ((await chrome.storage.local.get('recording')).recording ?? {})[wholeSite(tab.url)]);
 const HOW = $('record-hint').textContent;
 const paint = () => {
   $('record').setAttribute('aria-pressed', String(recording));
@@ -65,8 +65,10 @@ const paint = () => {
 };
 paint();
 const setRecording = async (on) => {
-  if (on && !(await chrome.permissions.request({ origins: [`${origin}/*`] }))) return;   // Chrome asks you to allow this one site
-  const out = await chrome.runtime.sendMessage({ type: 'record', tabId: tab.id, on });
+  // Told first, because Chrome's question may close this popup; recording starts once you say yes.
+  const told = chrome.runtime.sendMessage({ type: 'record', tabId: tab.id, on });
+  if (on && !(await chrome.permissions.request({ origins: [wholeSite(tab.url)] }))) return;
+  const out = await told;
   if (out?.ok) { recording = out.recording; paint(); }
 };
 $('record').addEventListener('click', () => setRecording(true));

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { totp } from '../src/totp.js';
+import { wholeSite } from '../extension/sites.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-ext-'));
@@ -45,21 +46,22 @@ try {
     4702: async (t) => { await t.fill('#user-id', 'demo'); await t.locator('#pass').pressSequentially('kestrel-demo'); await t.click('#login-form button'); await t.fill('#totp-code', totp(await t.locator('#demo-key').innerText()).code); await t.click('#code-form button'); await t.waitForSelector('#card-summary'); },
     4703: async (t) => { await t.fill('input[name="userId"]', 'demo'); await t.locator('input[name="passcode"]').pressSequentially('copper-demo'); await t.click('button[type="submit"]'); await t.check('input[value="push"]'); await t.click('#device-next'); await t.click('#send-push'); await t.click('#not-now', { timeout: 20_000 }); await t.waitForSelector('[data-field="current-balance"]'); },
     4704: async (t) => { await t.locator('#username').pressSequentially('demo'); await t.click('#next'); await t.fill('#password', 'meridian-demo'); await t.click('#log-in'); await t.fill('#code', await t.locator('#demo-code').innerText()); await t.click('#verify'); await t.waitForSelector('#portfolio'); },
+    4708: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'pinecrest-demo'); await t.click('#sign-in'); await t.waitForSelector('.account-tile'); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
   for (const [port, login] of Object.entries(logins)) {
     const t = tabs[port] = await context.newPage();
-    await t.goto(`http://localhost:${port}/${port === '4705' ? 'signin' : 'login'}`);
+    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in' }[port] ?? 'login'}`);
     await login(t);
   }
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
-  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 5, null, { timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 6, null, { timeout: 60_000 });
   const sent = await results(p);
   for (const line of sent) console.log('send all    ->', line);
-  if (sent.length !== 5 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
+  if (sent.length !== 6 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
@@ -80,7 +82,7 @@ try {
   await dash('/api/refresh', { bank: 'all' });
   let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress));
   console.log('refresh all ->', states(st));
-  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 5 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all five sites through the extension');
+  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 6 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all six sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
 
   // Logged out of one site: it is reported as needing a login, with the login page left open ...
@@ -104,7 +106,7 @@ try {
   //   takes keys, one at a time) asks for the username and password on separate pages and then
   //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
   //   security question, which nothing here can answer.
-  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo' };
+  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo' };
   const one = (s, id) => s.institutions.find((i) => i.id === id);
   const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
   for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });   // Kestrel wants an authenticator code: coincell is given the setup key and makes the codes
@@ -145,9 +147,12 @@ try {
   const harborNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '';
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
   else console.log('promotion   -> harborline landed on a promotion after signing in, and coincell went on to the accounts');
-  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);
+
+  const { pressed } = await (await context.request.get('http://localhost:4708/trap')).json();
+  if (pressed) fail(`a button that pays or moves money was pressed ${pressed} times`); else console.log('no payments -> Pinecrest\'s "Pay Bill" and "Transfer Money" were never pressed');
 
   // A login the site turns down is tried once, never twice.
   await dash('/api/logins', { site: 'harborline', username: 'demo', password: 'not-the-password' });
@@ -194,6 +199,19 @@ try {
     body: JSON.stringify({ bank: 'meridian', snapshot: { accounts: [{ id: 'Z31-553318', name: 'Individual Brokerage', type: 'investment', balance: 36000 }] } }) })).json();
   for (const w of thin.warnings ?? []) console.log('thin import ->', w);
   if ((thin.warnings ?? []).length < 3) fail('a much thinner import should have raised warnings about missing accounts, holdings and transactions');
+
+  // Recording follows a bank across all its addresses, and starts even if Chrome's question closed the popup.
+  for (const [url, want] of [['https://www.bank.example/', 'https://*.bank.example/*'], ['https://myaccounts.bank.example/x?y', 'https://*.bank.example/*'], ['https://bank.co.uk/a', 'https://*.bank.co.uk/*'], ['http://localhost:4702/', 'http://localhost:4702/*']]) if (wholeSite(url) !== want) fail(`recording ${url} should cover ${want}, not ${wholeSite(url)}`);
+  const waited = await worker.evaluate(async () => {
+    const real = chrome.permissions.contains; let asked = 0;
+    chrome.permissions.contains = async (p) => (++asked < 4 ? false : real.call(chrome.permissions, p));   // the answer comes a moment later
+    const [tab] = await chrome.tabs.query({ url: 'http://localhost:4702/*' });
+    try { await globalThis.coincellTest.setRecording(tab, true); } finally { chrome.permissions.contains = real; }
+    const on = await chrome.action.getBadgeText({}); await globalThis.coincellTest.setRecording(tab, false);
+    return { asked, on, off: await chrome.action.getBadgeText({}) };
+  });
+  console.log(`recording   -> started after waiting for permission; icon showed "${waited.on}", then "${waited.off}"`);
+  if (waited.asked < 4 || waited.on !== 'REC' || waited.off !== '') fail('recording should wait for permission, then show REC on the icon until paused');
 
   // Recording: the layout of a site, none of its values.
   const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'http://localhost:4702/*' }))[0].id);

@@ -56,7 +56,9 @@
   const cleanUrl = (u) => {
     const x = new URL(u, location.href);
     for (const [k, v] of [...x.searchParams.entries()]) x.searchParams.set(k, safeWord(v) ? v : '_');
-    return x.origin + x.pathname.replace(/[A-Za-z0-9_-]{24,}/g, ':token').replace(/[0-9a-f-]{16,}|\d{4,}/gi, ':id') + x.search + x.hash.replace(/[0-9a-f-]{16,}|\d{4,}/gi, ':id').replace(/=[^&;/]*[a-z][^&;/]*/g, (m) => (safeWord(m.slice(1)) ? m : '=_'));
+    // A reference wrapped in address encoding (%2B, %253D) is still a reference.
+    const path = x.pathname.split('/').map((s) => (/%/.test(s) && s.length >= 16 ? ':token' : s)).join('/');
+    return x.origin + path.replace(/[A-Za-z0-9_-]{24,}/g, ':token').replace(/[0-9a-f-]{16,}|\d{4,}/gi, ':id') + x.search + x.hash.replace(/[0-9a-f-]{16,}|\d{4,}/gi, ':id').replace(/=[^&;/]*[a-z][^&;/]*/g, (m) => (safeWord(m.slice(1)) ? m : '=_'));
   };
   const siteRoot = location.hostname.split('.').slice(-2).join('.');
   // Some sites keep their data on a differently named host, so other hosts are kept too, except
@@ -64,7 +66,7 @@
   const NOISE = /datadog|qualtrics|pendo|demdex|omtrdc|adobe|cookielaw|onetrust|launchdarkly|split\.io|google|gstatic|doubleclick|facebook|walkme|fullstory|cognigy|glance|segment|mixpanel|amplitude|newrelic|nr-data|sentry|hotjar|optimizely|tealium|medallia|liveperson|okta|akamai|cloudflare|fonts\.|\/cdn\//i;
   const sameSite = (u) => { try { const x = new URL(u, location.href); return x.hostname === siteRoot || x.hostname.endsWith(`.${siteRoot}`) || !NOISE.test(x.hostname + x.pathname); } catch { return false; } };
   const mask = (s) => String(s).slice(0, 60).replace(/[0-9]/g, '9').replace(/[A-Z]/g, 'A').replace(/[a-z]/g, 'a');
-  const maskDigits = (s) => String(s).slice(0, 60).replace(/[0-9]{3,}/g, '#');   // keeps names such as "ag-row", hides ids
+  const maskDigits = (s) => String(s).replace(/[A-Za-z0-9+/=]{24,}/g, (m) => (/[0-9]/.test(m) && /[A-Z]/.test(m) ? ':token' : m)).slice(0, 60).replace(/[0-9]{3,}/g, '#');   // keeps names such as "ag-row", hides ids
   // What the page SENT, so the same question can be asked again later: the structure is kept, and
   // every value is masked to its pattern ("2026-11-20" becomes "9999-99-99"). The names of
   // operations and the text of queries are kept, since they are part of the site, not of you.

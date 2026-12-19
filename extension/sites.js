@@ -11,6 +11,7 @@ import chase from './sites/chase.js';
 import ally from './sites/ally.js';
 import newrezServicing from './sites/newrez-servicing.js';
 import citi from './sites/citi.js';
+import capitalone from './sites/capitalone.js';
 
 export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:4680' };
 
@@ -39,6 +40,9 @@ export const SITES = [
   { id: 'citi', name: 'Citi', match: /^https:\/\/online\.citi\.com\//, capture: citi, target: 'real',
     home: 'https://online.citi.com/US/ag/dashboard/summary', loggedIn: /^https:\/\/online\.citi\.com\/US\/ag\/dashboard\//,
     signIn: /^https:\/\/(www|online)\.citi\.com\//, code: sender('citi.com'), allow: ['https://www.citi.com/*'] },
+  { id: 'capitalone', name: 'Capital One', match: /^https:\/\/myaccounts\.capitalone\.com\//, capture: capitalone, target: 'real',
+    home: 'https://myaccounts.capitalone.com/accountSummary', loggedIn: /^https:\/\/myaccounts\.capitalone\.com\/accountSummary/,
+    signIn: /^https:\/\/verified\.capitalone\.com\//, code: sender('capitalone.com'), allow: ['https://verified.capitalone.com/*'] },
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
     home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
@@ -61,8 +65,21 @@ export const SITES = [
     signIn: /^http:\/\/localhost:4705\/(signin|challenge)/ },
   { id: 'lakeshore', name: 'Lakeshore Servicing (demo)', match: /^http:\/\/localhost:4707\//, file: 'sites/demo/lakeshore-servicing.js', target: 'demo',
     loggedIn: /^http:\/\/localhost:4707\/servicing\/[^/]+\/dashboard/, ownTab: true },
+  { id: 'pinecrest', name: 'Pinecrest Savings (demo)', match: /^http:\/\/localhost:4708\//, capture: capitalone, target: 'demo',   // the same reader as Capital One, on a copy of its layout
+    home: 'http://localhost:4708/accountSummary', loggedIn: /^http:\/\/localhost:4708\/accountSummary/,
+    signIn: /^http:\/\/localhost:4708\/sign-in/ },
 ];
 
 // (Lakeshore's second site is listed with it above; see `follow`.)
 export const siteFor = (url) => SITES.find((s) => s.match.test(url ?? ''));
 export const targetFor = (url) => TARGETS[siteFor(url)?.target ?? (/^http:\/\/localhost[:/]/.test(url ?? '') ? 'demo' : 'real')];
+
+// The pattern covering every address of the site a page belongs to. Banks move between several
+// (www., verified., myaccounts.) as you log in, so the recorder must follow all of them.
+export function wholeSite(url) {
+  const { origin, hostname } = new URL(url);
+  if (hostname === 'localhost' || /^[\d.]+$/.test(hostname)) return `${origin}/*`;
+  const parts = hostname.split('.');
+  const keep = parts.at(-1).length === 2 && /^(co|com|org|net|gov|gc|ac)$/.test(parts.at(-2)) ? 3 : 2;   // example.co.uk
+  return `https://*.${parts.slice(-keep).join('.')}/*`;
+}

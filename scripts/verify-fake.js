@@ -5,7 +5,7 @@ const { buildWorld } = await import('../fakebanks/world.js');
 const { getAccounts, getTransactions, getNetWorth, getCashflow } = await import('../src/db.js');
 
 const w = buildWorld().accounts;
-const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'copperleaf:7731': w.cop,
+const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'pinecrest:BANK-6604': w.pin, 'pinecrest:CARD-2219': w.pnc, 'copperleaf:7731': w.cop,
   'meridian:Z31-553318': w.brk, 'meridian:R18-220764': w.ira, 'meridian:P40-009912': w.k401,
   'lakeshore:0044871236': { ...w.mtg, tx: w.mtg.tx.map((t) => ({ ...t, amount: t.total })) } };
 let bad = 0;
@@ -29,6 +29,8 @@ const settled = new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10)
 const unlinked = movers.filter((t) => !t.transfer_id && t.date < settled);
 const early = movers.filter((t) => /COPPERLEAF CARD PYMT/.test(t.description) && t.transfer_id).filter((t) => { const card = all.find((x) => x.id === t.transfer_id); return card && card.date < t.date; });
 check('card payments credited before the bank showed them, matched', early.length, w.chk.tx.filter((t) => t.desc === 'COPPERLEAF CARD PYMT').length);
+const moved = all.filter((t) => t.account_id === 'pinecrest:BANK-6604' && /MTG PYMT/.test(t.description));
+check('mortgage payments from the shared savings, matched to the loan', moved.filter((t) => t.transfer_id).length, w.pin.tx.filter((t) => /MTG PYMT/.test(t.desc) && t.date < settled).length + moved.filter((t) => t.transfer_id && t.date >= settled).length);
 check('own-account moves left unmatched', unlinked.length, 0);
 for (const t of unlinked) console.log('     ', t.date, t.account_name, t.description, t.amount);
 const wrong = all.filter((t) => t.transfer_id && !movers.includes(t));
