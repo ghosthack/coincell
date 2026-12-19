@@ -40,6 +40,22 @@ try {
   check(notes('juniper').includes('code') && !notes('juniper').some((n) => /again/.test(n)), 'juniper: waited on the code page for the emailed code, and entered it once');
   check(firstSeen('juniper') <= 18, `juniper: the sign-in form was noticed without waiting out the whole time allowed for data (${firstSeen('juniper')} s)`);
   check(notes('pinecrest').some((n) => /after choosing push/.test(n)) && !notes('pinecrest').some((n) => /home page/.test(n)), 'pinecrest: stayed on the page while the approval was pending');
+  // Signed out and in again: the new code joins the old one's conversation, which looks new but still
+  // shows the old code at first. The old one must not be entered.
+  const again = async (meanwhile) => {
+    const out = await context.newPage(); await out.goto('http://localhost:4709/logout'); await out.close();
+    const before = notes('juniper').length;
+    await dash('/api/refresh', { bank: 'juniper' });
+    await until((s) => ['queued', 'working', 'needs-code'].includes(one(s, 'juniper').progress?.state), 10_000);
+    await meanwhile?.();
+    const end = await until((s) => ['done', 'failed', 'needs-login'].includes(one(s, 'juniper').progress?.state), 70_000);
+    return { progress: one(end, 'juniper').progress, notes: notes('juniper').slice(before) };
+  };
+  const second = await again();
+  check(second.progress?.state === 'done' && !second.notes.some((n) => /again/.test(n)), `juniper: an old code in a conversation that looks new is not entered (${second.progress?.state}: ${second.progress?.message})`);
+  const third = await again(async () => { await until((s) => one(s, 'juniper').progress?.state === 'needs-code', 60_000); await dash('/api/code', { site: 'juniper', code: '00000000' }); });
+  check(third.progress?.state === 'done' && third.notes.some((n) => /again/.test(n)), `juniper: after a wrong code, the right one still gets its turn (${third.progress?.state}: ${third.progress?.message})`);
+
   await dash('/api/refresh', { bank: 'orchard' });
   let byHand = await until((s) => ['needs-login', 'done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
   check(one(byHand, 'orchard').progress?.state === 'needs-login', `orchard: you are asked to sign in (${one(byHand, 'orchard').progress?.message})`);

@@ -21,7 +21,7 @@ export default {
     }
     if (page.url().includes('/verify')) {
       log('Entering the emailed security code');
-      await page.fill('#code', (await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/security code is (\d{6})/)[1]);   // the newest mail in the demo inbox
+      await page.fill('#code', (await (await fetch('http://localhost:4706/newest')).text()).match(/security code is (\d{6})/)[1]);   // the newest mail in the demo inbox
       await page.fill('#verify-password', 'harbor-demo');   // this page wants the password again, beside the code
       await page.click('#verify');
     }

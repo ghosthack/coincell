@@ -8,7 +8,7 @@ export default {
   id: 'juniper', name: 'Juniper Miles Card', needsBrowser: true,
   async sync({ page, log }) {
     await page.goto(`${URL}/servicing/accountSummary`);
-    if (await page.locator('iframe[title="Sign in"]').count()) { log('Signing in'); await page.goto(`${URL}/servicing/home`); await page.fill('#username', 'demo'); await page.fill('#password', 'juniper-demo'); await page.click('#sign-in'); await page.click('way-row[how=email]'); await page.click('#otp-input-0'); await page.keyboard.type((await (await fetch('http://localhost:4706/mail/u/0/feed/atom')).text()).match(/one-time code is (\d{8})/)[1]); await page.click('#verify'); await page.waitForURL(/accountSummary/); }
+    if (await page.locator('iframe[title="Sign in"]').count()) { log('Signing in'); await page.goto(`${URL}/servicing/home`); await page.fill('#username', 'demo'); await page.fill('#password', 'juniper-demo'); await page.click('#sign-in'); await page.click('way-row[how=email]'); await page.click('#otp-input-0'); await page.keyboard.type((await (await fetch('http://localhost:4706/newest')).text()).match(/one-time code is (\d{8})/)[1]); await page.click('#verify'); await page.waitForURL(/accountSummary/); }
     const captured = [], get = async (p) => { const body = await page.evaluate((u) => fetch(u).then((r) => r.json()), p); captured.push({ url: `${URL}${p}`, status: 200, body }); return body; };
     for (const t of ['accountTile', 'paymentTile', 'activityTile']) await get(`/servicing/jserv/${t}/?_=1`);
     captured.push({ url: `${URL}/coincell-card`, status: 200, body: { name: (await page.locator('.b-card-name').innerText()).split('...')[0].trim() } });

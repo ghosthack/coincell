@@ -239,25 +239,36 @@ async function readInbox(inbox) {
 
 // A code can come two ways: by email, which is read from the inbox, or typed by you on the coincell
 // dashboard (for one texted to your phone). Both are watched until one turns up.
-async function awaitCode(site, inbox, since, authenticator, stillAsking = async () => true) {
+// Gmail lists a conversation, not a mail: one entry with the time of the newest mail in it, but at
+// times still the words of an older one. So the time alone does not prove a code is new. `old` holds
+// the codes that were in the inbox before this one was asked for, and those already entered; none of
+// them is ever used.
+const codesIn = (site, text) => [...text.matchAll(new RegExp(site.code.pattern ?? /\b\d{6,8}\b/, 'g'))].map((m) => m[0]);
+async function codesBefore(site, inbox) {
+  if (!site.code || !inbox) return [];
+  return ((await readInbox(inbox)) ?? []).filter((m) => site.code.from.test(m.from)).flatMap((m) => codesIn(site, m.text));
+}
+
+async function awaitCode(site, inbox, since, authenticator, old, stillAsking = async () => true) {
   const base = TARGETS[site.target];
-  let inboxOk = true;
+  let inboxOk = true, passedOver = 0;
   for (const end = Date.now() + 5 * 60_000, start = Date.now(); Date.now() < end; await sleep(3000)) {
     const typed = await fetch(`${base}/ext/code?site=${site.id}`, { headers: { 'x-coincell': '1' } }).then((r) => r.json()).catch(() => ({}));
-    if (typed.code) return { code: typed.code };
+    if (typed.code) return { code: typed.code, how: 'typed on the dashboard' };
     // You may have entered it on the site yourself: once the page no longer asks for a code, there is nothing to wait for.
     if (!(await stillAsking())) return { movedOn: true };
     // A code coincell makes from a saved setup key: at once when the page asks for an authenticator,
     // otherwise only after half a minute with no emailed or typed code.
-    if (typed.made && (authenticator || Date.now() - start > 30_000)) return { code: typed.made };
+    if (typed.made && !old.has(typed.made) && (authenticator || Date.now() - start > 30_000)) return { code: typed.made, how: 'made from the setup key' };
     if (!site.code || !inbox) continue;
     const mail = await readInbox(inbox);
     inboxOk = Boolean(mail);
-    const found = (mail ?? []).filter((m) => site.code.from.test(m.from) && m.at >= since - 15_000).sort((x, y) => y.at - x.at)
-      .map((m) => (site.code.pattern ?? /\b\d{6,8}\b/).exec(m.text)?.[0]).find(Boolean);
-    if (found) return { code: found };
+    const recent = (mail ?? []).filter((m) => site.code.from.test(m.from) && m.at >= since - 15_000).sort((x, y) => y.at - x.at).flatMap((m) => codesIn(site, m.text));
+    const found = recent.find((code) => !old.has(code));
+    if (found) return { code: found, how: `emailed, ${Math.round((Date.now() - start) / 1000)} s after the page asked${passedOver ? `; an older code was passed over ${passedOver} times` : ''}` };
+    if (recent.length) passedOver++;
   }
-  return { message: `The site asked for a code, and none was emailed${inboxOk ? '' : ' (the Gmail inbox could not be read)'} or typed in within five minutes. Enter it on the site yourself.` };
+  return { message: `The site asked for a code, and none was emailed${!inboxOk ? ' (the Gmail inbox could not be read)' : passedOver ? ' (the inbox shows only an older code)' : ''} or typed in within five minutes. Enter it on the site yourself.` };
 }
 
 const UNKNOWN = 'The site is asking something coincell cannot answer. Finish logging in yourself; it will be read as soon as you are in.';
@@ -306,6 +317,9 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       body: JSON.stringify({ host: `${site.id}.signin`, entry: { kind: 'signin', at: new Date().toISOString(), version: chrome.runtime.getManifest().version, has, outline } }) }).catch(() => {});
   };
   const acted = new Set();
+  const { codes = {} } = await chrome.storage.session.get('codes');
+  const old = new Set(codes[key] ?? []);   // codes that must not be entered (see awaitCode)
+  let looked = false, secondCode = false;
   let since = Date.now(), quiet = 0, calm = 0, shown = false, wentHome = false, awaitingTap = false, away = 0, patience = 20;   // patience: how many looks (0.7 s apart) a page with nothing to fill in is given
   for (const end = Date.now() + 9 * 60_000; Date.now() < end;) {
     const now = await chrome.tabs.get(tab.id);
@@ -335,8 +349,12 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
     }
     quiet = 0; calm = 0;
     await note(has);
+    // What is in the inbox before anything is sent to the site cannot be the code it is about to ask for.
+    if (!looked && has !== 'code') for (const code of await codesBefore(site, login.inbox)) old.add(code);
+    looked = true;
     if (acted.has(has)) {   // answered this already, and the site is asking again
       lastNoted = ''; await note(`${has} again, after answering it`);
+      if (has === 'code' && !secondCode) { secondCode = true; acted.delete(has); continue; }   // a wrong code: a newer one may still come, so wait once more
       if (has === 'password') { await chrome.storage.local.set({ rejected: { ...rejected, [key]: mark } }); return { ok: false, message: 'The site did not let the saved login through. It will not be tried again until you save it anew, or log in yourself.' }; }
       return { ok: false, message: has === 'code' ? 'The site did not accept the emailed code. Enter it yourself.' : UNKNOWN };
     }
@@ -367,10 +385,14 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
         }
         return false;
       };
-      const got = await awaitCode(site, login.inbox, since, authenticator, stillAsking);
+      const got = await awaitCode(site, login.inbox, since, authenticator, old, stillAsking);
       if (got.movedOn) { acted.add(has); if (at) actedFrame = at; await say('Signing in'); continue; }   // answered on the site itself: carry on from whatever the page shows now
       if (!got.code) return { ok: false, message: got.message };
       await say('Entering the code');
+      await note(`entering a code (${got.how})`);
+      old.add(got.code);
+      const kept = (await chrome.storage.session.get('codes')).codes ?? {};
+      await chrome.storage.session.set({ codes: { ...kept, [key]: [...(kept[key] ?? []), got.code].slice(-10) } });
       const entered = (await run('code', { code: got.code, password: login.password }))[0]?.result;
       for (let i = 0, went = !entered?.digits; i < 6 && !went; i++) { await sleep(500); if ((await look()) !== 'code') break; went = Boolean((await run('code-send').catch(() => []))[0]?.result?.went); }
     }

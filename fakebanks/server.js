@@ -652,10 +652,14 @@ createSite({ port: 4711, name: 'Sierra Card', color: '#00549a', handler: (c) => 
 // ---------- 4706 Demo Mail (where the fake sites email their codes) ----------
 // /mail/u/0/feed/atom has the shape of Gmail's own feed of unread mail, which is what the
 // extension reads to find an emailed code.
+// Mail with the same sender and subject is one conversation, as in Gmail: one entry, with the time of
+// the newest mail but, for the first seconds, still the words of the one before it.
 createSite({ port: 4706, name: 'Demo Mail', color: '#5f6368', handler: (c) => {
+  const threads = [...Map.groupBy(mailbox, (m) => `${m.email}|${m.subject}`).values()].map(([newest, before]) => (before && Date.now() - Date.parse(newest.at) < 8000 ? { ...newest, text: before.text } : newest));
+  if (c.path === '/newest') return c.send(200, 'text/plain; charset=utf-8', mailbox[0]?.text ?? '');   // for the tests that sign in as a person would
   if (c.path === '/mail/u/0/feed/atom') {
-    return c.send(200, 'application/atom+xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://purl.org/atom/ns#" version="0.3"><title>Gmail - Inbox for demo@mail.example</title><fullcount>${mailbox.length}</fullcount>${
-      mailbox.map((m) => `<entry><title>${esc(m.subject)}</title><summary>${esc(m.text)}</summary><modified>${m.at}</modified><issued>${m.at}</issued><id>${m.id}</id><author><name>${esc(m.name)}</name><email>${esc(m.email)}</email></author></entry>`).join('')}</feed>`);
+    return c.send(200, 'application/atom+xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://purl.org/atom/ns#" version="0.3"><title>Gmail - Inbox for demo@mail.example</title><fullcount>${threads.length}</fullcount>${
+      threads.map((m) => `<entry><title>${esc(m.subject)}</title><summary>${esc(m.text)}</summary><modified>${m.at}</modified><issued>${m.at}</issued><id>${m.id}</id><author><name>${esc(m.name)}</name><email>${esc(m.email)}</email></author></entry>`).join('')}</feed>`);
   }
   if (c.path === '/') {
     return c.html(`<h2>Inbox for demo@mail.example</h2><div class="box"><table><tr><th>From</th><th>Message</th><th>Received</th></tr>${
