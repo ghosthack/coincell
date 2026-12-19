@@ -21,7 +21,7 @@ function onPage(step, data) {
   const everything = (() => { const out = []; const walk = (root) => { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); } }; walk(document); return out; })();
   const Q = (selector) => everything.filter((el) => el.matches(selector));
   // A home-made control may answer to the press rather than the click, so it is given both.
-  const press = (e) => { for (const type of ['pointerdown', 'mousedown']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); e.focus?.(); for (const type of ['pointerup', 'mouseup']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); e.click(); };
+  const press = (e) => { for (const type of ['pointerdown', 'mousedown']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window })); e.focus?.(); for (const type of ['pointerup', 'mouseup']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window })); e.click(); };
   const shown = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
   const words = (i) => [i.name, i.id, i.placeholder, i.autocomplete, i.getAttribute('aria-label'), i.labels?.[0]?.textContent].join(' ');
   const shown2 = (el) => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden'; };
@@ -70,13 +70,19 @@ function onPage(step, data) {
   const choice = options.length >= 2 ? KINDS.filter(([kind]) => kind !== data?.avoid).map(([kind, re]) => ({ kind, o: options.find((o) => re.test(o.text)) })).find((c) => c.o) : null;
   // The same question asked with big cards to press instead of a list ("Text a code via SMS", "Receive a
   // voice call"). At least two ways must be on offer for it to count; a voice call is never chosen.
-  const WAYS = [['email', /e-?mail (me )?(a |the )?code|code (via|by) e-?mail/i], ['push', /send (a |the )?(push )?notification/i], ['text', /text (me )?(a |the )?code|via sms|code (via|by) (sms|text)/i], ['voice', /voice call|call me/i]];
+  const WAYS = [['email', /e-?mail (me )?(a |the )?((temporary|one.?time) )?code|code (via|by) e-?mail|^\s*(get|receive) an e-?mail\b/i],
+    ['push', /send (a |the )?(push )?notification|^\s*(get|receive) a (push )?notification\b|(verify|approve|confirm|sign in) (using|with|in|through) (the|our|your) [\w ]{0,30}\bapp\b/i],
+    ['text', /text (me )?(a |the )?((temporary|one.?time) )?code|via sms|code (via|by) (sms|text)|^\s*(get|receive) a text\b/i], ['voice', /voice call|call me|^\s*(get|receive) a (phone )?call\b/i]];
   const innermost = (re) => everything.filter((e) => shown2(e) && re.test(e.textContent) && e.textContent.trim().length < 60).filter((e, _, all) => !all.some((o) => o !== e && e.contains(o)))[0];
   const cards = pass || code || user || push || choice ? [] : WAYS.map(([kind, re]) => ({ kind, el: innermost(re) })).filter((c) => c.el);
   const card = cards.length >= 2 ? cards.find((c) => c.kind !== 'voice') : null;
   if (step === 'look') return { has: code ? 'code' : pass ? 'password' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : remember ? 'remember' : 'none', url: location.href,
     sig: choice ? options.map((o) => o.text.replace(/\d/g, '9').slice(0, 30)).join('|') : card ? cards.map((c) => c.kind).join('|') : '' };
-  if (step === 'choose' && !choice && card) { tickRemember(); press(card.el); return { picked: card.kind, cards: true }; }   // the card's own text: the press travels up to whatever the card is made of
+  if (step === 'choose' && !choice && card) { tickRemember(); 
+    // The card's own text is pressed, and the press travels up to whatever the card is made of, unless
+    // the card holds a button or link of its own beside the text: then that is what a person would hit.
+    const row = card.el.closest('li, [role=listitem]'), own = row?.querySelector('button, a, [role=button]');
+    press(own && shown(own) && !own.contains(card.el) ? own : card.el); return { picked: card.kind, cards: true }; }
   if (step === 'choose' && choice) {
     tickRemember();
     choice.o.face.click(); if (!choice.o.r.checked) choice.o.r.click();
@@ -101,7 +107,7 @@ function onPage(step, data) {
     // The entries of a home-made drop-down can be any kind of element, so they are found by what they
     // say: the innermost visible element whose text starts with "Email" (else "Text").
     // A home-made control may answer to the press rather than the click, so it is given both.
-    const press = (e) => { for (const type of ['pointerdown', 'mousedown']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); e.focus?.(); for (const type of ['pointerup', 'mouseup']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); e.click(); };
+    const press = (e) => { for (const type of ['pointerdown', 'mousedown']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window })); e.focus?.(); for (const type of ['pointerup', 'mouseup']) e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window })); e.click(); };
     const visible = data.evenHidden ? () => true : shown2;
     const saying = (re) => Q('*').filter((e) => visible(e) && re.test(e.textContent) && e.textContent.trim().length < 60).filter((e, _, all) => !all.some((o) => o !== e && e.contains(o))).at(-1);
     const how = (e) => { const chain = []; for (let n = e; n && chain.length < 4; n = n.parentElement) chain.push(`${n.tagName.toLowerCase()}${n.getAttribute('role') ? `[role=${n.getAttribute('role')}]` : ''}`); return chain.join(' < '); };

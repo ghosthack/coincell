@@ -438,10 +438,23 @@ createSite({ port: 4708, name: 'Pinecrest Savings', color: '#12395b', handler: (
   const wrapped = `/deposits/accounts/${encodeURIComponent(REF)}`;
   if (path === '/logout') { c.end(); return c.redirect('/sign-in'); }
   if (path === '/sign-in') {
-    if (method === 'POST' && form.username === 'demo' && form.password === 'pinecrest-demo') { c.start({ stage: 'ok' }); return c.redirect('/accountSummary'); }
+    if (method === 'POST' && form.username === 'demo' && form.password === 'pinecrest-demo') { c.start({ stage: 'step-up' }); return c.redirect('/step-up/'); }
     return c.html(`<div class="box"><h2>Sign in</h2>${method === 'POST' ? '<p class="err">That did not match.</p>' : ''}<form method="post" action="/sign-in"><label>Username<input name="username" id="username" autocomplete="username"></label>
       <label>Password<input name="password" id="password" type="password"></label><button id="sign-in">Sign in</button></form><p>Demo login: <code>demo</code> / <code>pinecrest-demo</code></p></div>`, method === 'POST' ? 401 : 200);
   }
+  if (path === '/step-up/' && session) {   // no email on offer: a text, a call, or a tap in the site's own app
+    if (session.stage === 'ok') return c.redirect('/accountSummary');
+    if (method === 'POST') { session.how = form.how; session.sentAt = Date.now(); return c.redirect('/step-up/'); }
+    if (session.how === 'app' && Date.now() - session.sentAt > 4000) { session.stage = 'ok'; return c.redirect('/accountSummary'); }
+    if (session.how === 'app') return c.html('<div class="box"><h2>Check your mobile device</h2><p id="waiting">Open the Pinecrest app to approve this sign in.</p><p>Demo: there is no app, so it is approved by itself after a few seconds.</p></div><script>setTimeout(() => location.reload(), 1500);</script>');
+    if (session.how) return c.html('<div class="box"><h2>Not part of this demo</h2><p>Nothing is texted and nobody is called.</p></div>');
+    const way = (how, name, more) => `<button type="button" data-how="${how}" style="display:block;margin:8px 0;width:100%"><span>${name}</span> <span>${more}</span></button>`;
+    return c.html(`<div class="box"><h2>Choose a verification method</h2><p>To make sure it's really you, choose an option to verify your identity.</p>
+      ${way('text', 'Text me a temporary code', 'Select an existing number or verify a new number')}${way('call', 'Call me and give me a temporary code', 'Select an existing number or verify a new number')}
+      ${way('app', 'Verify using the Pinecrest mobile app', 'Open the app to approve this sign in and confirm your identity')}<form method="post" action="/step-up/" id="f"><input type="hidden" name="how"></form></div>
+      <script>for (const b of document.querySelectorAll('[data-how]')) b.addEventListener('click', () => { const f = document.getElementById('f'); f.how.value = b.dataset.how; f.submit(); });</script>`);
+  }
+  if (session && session.stage !== 'ok') { if (path.startsWith('/web-api/')) return c.json({ error: 'UNAUTHENTICATED' }, 401); return c.redirect('/step-up/'); }
   if (path.startsWith('/web-api/')) {
     if (!session) return c.json({ error: 'UNAUTHENTICATED' }, 401);
     if (path === '/web-api/customers/summary') return c.json({ ok: true });
@@ -502,10 +515,29 @@ createSite({ port: 4709, name: 'Juniper Card', color: '#1b4f9c', handler: (c) =>
   const cycles = Array.from({ length: 12 }, (_, i) => day(new Date(next.getFullYear(), next.getMonth() - 1 - i, 17)));
   if (path === '/logout') { c.end(); return c.redirect('/servicing/home'); }
   if (path === '/' || path === '/servicing/home') {
-    if (method === 'POST' && form.username === 'demo' && form.password === 'juniper-demo') { c.start({ stage: 'ok' }); return c.redirect('/servicing/accountSummary'); }
+    if (method === 'POST' && form.username === 'demo' && form.password === 'juniper-demo') { c.start({ stage: 'how' }); return c.redirect('/servicing/home/identity'); }
     return c.html(`<div class="box"><h2>Log in</h2>${method === 'POST' ? '<p class="err">That did not match.</p>' : ''}<form method="post" action="/servicing/home"><label>Username<input name="username" id="username" autocomplete="username"></label>
       <label>Password<input name="password" id="password" type="password"></label><button id="sign-in">Log in</button></form><p>Demo login: <code>demo</code> / <code>juniper-demo</code></p></div>`, method === 'POST' ? 401 : 200);
   }
+  if (path === '/servicing/home/identity' && session) {   // ways to prove it is you, as rows that are neither buttons nor links
+    if (session.stage === 'ok') return c.redirect('/servicing/accountSummary');
+    if (method === 'POST') {
+      if (form.how !== 'email') return c.html('<div class="box"><h2>Not part of this demo</h2><p>Only the email is really sent here.</p></div>');
+      session.stage = 'code'; session.code = String(Math.floor(10000000 + Math.random() * 90000000));
+      deliver('Juniper Card', 'no-reply@juniper.example', 'Your one-time code', `Your one-time code is ${session.code}. We will never ask you for it.`);
+      return c.redirect('/servicing/home/code');
+    }
+    return c.html(`<div class="box"><h2>Confirm your identity</h2><h3>Let's make sure it's you</h3><ul style="list-style:none;padding:0"><way-row how="notification" name="Get a notification" more="We'll send a push notification to your device."></way-row>
+      <way-row how="text" name="Get a text" more="We'll text a one-time code to your phone."></way-row><way-row how="email" name="Get an email" more="We'll send a one-time code to your email address."></way-row></ul>
+      <a href="#">Call us for a one-time code or use an existing code</a><form method="post" action="/servicing/home/identity" id="f"><input type="hidden" name="how"></form></div>
+      <script>customElements.define('way-row', class extends HTMLElement { connectedCallback() { const at = (n) => this.getAttribute(n); this.attachShadow({ mode: 'open' }).innerHTML = '<li style="padding:10px;border:1px solid #ccc;margin:6px 0;cursor:pointer"><div>' + at('name') + '</div><div>' + at('more') + '</div></li>';
+        this.addEventListener('click', () => { const f = document.getElementById('f'); f.how.value = at('how'); f.submit(); }); } });</script>`);
+  }
+  if (path === '/servicing/home/code' && session?.stage === 'code') {
+    if (method === 'POST' && form.code === session.code) { session.stage = 'ok'; return c.redirect('/servicing/accountSummary'); }
+    return c.html(`<div class="box"><h2>Enter your one-time code</h2>${method === 'POST' ? '<p class="err">That code is not right.</p>' : ''}<form method="post" action="/servicing/home/code"><label>One-time code<input name="code" id="code" inputmode="numeric" autocomplete="one-time-code"></label><button id="verify">Next</button></form></div>`);
+  }
+  if (session && session.stage !== 'ok') return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.redirect('/servicing/home/identity');
   if (!session) return path.startsWith('/servicing/jserv/') && path !== '/servicing/jserv/transaction/activity' ? c.json({ error: 'UNAUTHENTICATED' }, 401) : c.redirect('/servicing/home');
   if (path === '/servicing/jserv/accountTile/') return c.json({ balance: text(-k.bal), creditAvailable: usd(k.limit + k.bal), creditLimit: usd(k.limit) });
   if (path === '/servicing/jserv/paymentTile/') return c.json({ status: 'GT_EQ_SB', paymentDueDate: k.statement.dueDate ? mdy(k.statement.dueDate) : null, statementBalance: text(k.statement.balance), statementBalanceDate: k.statement.closeDate ? mdy(k.statement.closeDate) : null });

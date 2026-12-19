@@ -40,11 +40,14 @@ export function setProgress(site, state, message = '', warnings = []) {
 
 export const nextRun = () => ++runs;
 
-// A command the extension never picked up should not show as "queued" for ever.
+// A command the extension never picked up should not show as "queued" for ever. The extension reads
+// one site at a time, though, so a site is only overdue once nothing else has moved for a while.
 setInterval(() => {
+  const all = Object.values(progressBy), reading = all.some((p) => ['working', 'needs-code', 'needs-approval'].includes(p.state));
+  const moved = Math.max(0, ...all.filter((p) => p.state !== 'queued').map((p) => Date.parse(p.at)));
   for (const [site, p] of Object.entries(progressBy)) {
     const age = Date.now() - Date.parse(p.at);
-    if (p.state === 'queued' && age > 40_000) setProgress(site, 'failed', 'The browser extension did not pick this up. Is Chrome open with the coincell extension loaded?');
+    if (p.state === 'queued' && !reading && Date.now() - Math.max(moved, Date.parse(p.at)) > 40_000) setProgress(site, 'failed', 'The browser extension did not pick this up. Is Chrome open with the coincell extension loaded?');
     if (['working', 'needs-code', 'needs-approval'].includes(p.state) && age > 10 * 60_000) setProgress(site, 'failed', 'This took too long and was given up on.');
   }
 }, 5000).unref();

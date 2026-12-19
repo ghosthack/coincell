@@ -9,7 +9,7 @@ export default {
   id: 'pinecrest', name: 'Pinecrest Savings', needsBrowser: true,
   async sync({ page, log }) {
     await page.goto(`${URL}/accountSummary`);
-    if (page.url().includes('/sign-in')) { log('Signing in'); await page.fill('#username', 'demo'); await page.fill('#password', 'pinecrest-demo'); await page.click('#sign-in'); }
+    if (page.url().includes('/sign-in')) { log('Signing in'); await page.fill('#username', 'demo'); await page.fill('#password', 'pinecrest-demo'); await page.click('#sign-in'); await page.click('[data-how=app]'); }
     await page.waitForSelector('.account-tile');
     const tiles = await page.locator('.account-tile').evaluateAll((els) => els.map((e) => ({ ref: e.id.slice(8), card: Boolean(e.querySelector('.virtualCard')), name: e.querySelector('img')?.alt, last4: e.querySelector('.primary-detail__identity__account-number').textContent.slice(-4), balance: Number(e.querySelector('.primary-detail__balance ~ .sr-only, .primary-detail__balance > .sr-only').textContent.replace(/[^\d.]/g, '')) })));
     const get = (p) => page.evaluate((u) => fetch(u).then((r) => r.json()), p);
