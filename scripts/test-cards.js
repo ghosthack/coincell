@@ -31,6 +31,11 @@ try {
   check('a card never used says so', /\$0\.00/.test(await says('2222')) && !/-\$0/.test(await says('2222')) && /No transactions read/.test(await says('2222')), await says('2222'));
   check('a card in credit shows it as less than nothing owed', /-\$25\.00/.test(await says('3333')) && /\+\$300\.00/.test(await says('3333')), await says('3333'));
   const colour = (id) => face(id).evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+  const plain = [await colour('1111'), await colour('2222')].map(String);
+  check('at first the colors are only a border: the cards themselves are all alike', plain[0] === plain[1] && plain[0].startsWith('rgb(252, 252, 251)'), plain);
+  await p.locator('#cards-look').getByRole('button', { name: 'Full color' }).click();
+  check('full color paints the whole card', String(await colour('1111')) !== plain[0], await colour('1111')); await open();
+  check('and that choice is kept', String(await colour('1111')) !== plain[0] && await p.locator('#cards-look [data-look=full]').getAttribute('aria-pressed') === 'true', await colour('1111'));
   const first = await colour('1111');
   await face('1111').hover(); await face('1111').locator('.cc-colours').click();
   await p.locator('#cards-dialog input').first().fill('#ffee00');
@@ -60,7 +65,7 @@ try {
   const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   check('writing on every card has a contrast of at least 4.5', seen.every(([, base, ink]) => contrast(base, ink) >= 4.5), seen);
   check('cards of one bank differ', new Set(seen.map((x) => x[1])).size === seen.length, seen);
-  if (process.argv[2]) { await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'cards.png') }); await p.emulateMedia({ colorScheme: 'dark' }); await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'cards-dark.png') }); await p.setViewportSize({ width: 390, height: 800 }); await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'cards-phone.png') }); }
+  if (process.argv[2]) { await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'cards.png') }); await p.emulateMedia({ colorScheme: 'dark' }); await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'cards-dark.png') }); await p.locator('#cards-look [data-look=border]').click(); await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'border-dark.png') }); await p.emulateMedia({ colorScheme: 'light' }); await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'border.png') }); await p.setViewportSize({ width: 390, height: 800 }); await p.locator('#cards-section').screenshot({ path: path.join(process.argv[2], 'cards-phone.png') }); }
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');

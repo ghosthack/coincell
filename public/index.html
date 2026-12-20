@@ -148,6 +148,12 @@
   .cc::before, .cc::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
   .cc::before { background: var(--band); clip-path: polygon(62% 0, 78% 0, 100% 35%, 100% 60%); }
   .cc::after { background: var(--corner); clip-path: polygon(78% 0, 100% 0, 100% 35%); }
+  /* The quieter look: the same three colours, in the same places, but only as a border around a plain card. */
+  [data-cards="border"] .cc { background: var(--surface-1); color: var(--text-primary); box-shadow: none; }
+  [data-cards="border"] .cc::before { clip-path: none; padding: 4px; border-radius: inherit;
+    background: linear-gradient(to bottom left, var(--corner) 20%, var(--band) 20.5% 36%, var(--base) 36.5%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  [data-cards="border"] .cc::after { clip-path: none; background: none; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(128 128 128 / .35); outline: 1px solid rgb(128 128 128 / .3); outline-offset: -5px; }   /* a line on each side, so a white stretch is still seen as border */
   .cc-name { font-weight: 620; line-height: 1.25; max-width: 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .cc-number { font-size: 12px; letter-spacing: .06em; margin-top: 3px; font-variant-numeric: tabular-nums; }
   .cc-middle { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
@@ -201,7 +207,7 @@
   </section>
 
   <section class="card" id="cards-section" hidden>
-    <div class="card-head"><h2>Credit cards</h2></div>
+    <div class="card-head"><h2>Credit cards</h2><div class="seg" id="cards-look" role="group" aria-label="Card look"><button data-look="border">Border</button><button data-look="full">Full color</button></div></div>
     <div class="cc-grid" id="cards"></div>
     <dialog id="cards-dialog" aria-label="Edit card"></dialog>
   </section>
