@@ -167,7 +167,7 @@
   :not([data-cards="table"]) > body #cards-table, [data-cards="table"] #cards { display: none; }
   #cards-table .cc-network { display: block; width: 34px; height: 22px; margin: 0; } #cards-table td:first-child { width: 34px; padding-right: 2px; }
   #cards-table tbody td { height: 39px; box-sizing: border-box; padding-block: 5px; }   /* one height, logo or not */
-  @media (max-width: 560px) { #cards-table td:nth-child(2) { white-space: normal; min-width: 120px; } }   /* so the balance is in sight */
+  @media (max-width: 560px) { #cards-table td:nth-child(2) { white-space: normal; min-width: 120px; } #cards-table td .muted { display: inline-block; white-space: nowrap; } }   /* so the balance is in sight */
   #cards-table .cc-desc { max-width: 320px; } #cards-table td:last-child { width: 26px; padding: 0; }
   #cards-table .cc-colours { position: static; opacity: 1; border-color: transparent; background: none; color: var(--text-muted); } #cards-table .cc-colours:hover { color: var(--text-primary); background: var(--grid); }
   #cards-dialog .cc { margin: 12px 0; }
