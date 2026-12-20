@@ -1,15 +1,16 @@
-// PayPal Cashback Mastercard, by capture. The card's page asks one question that brings the balance,
+// PayPal: the Cashback Mastercard, the money kept in PayPal, and crypto, by capture. The card's page asks one question that brings the balance,
 // the limit, the latest activity and the list of statements. The statements page has the newest
 // statement drawn into it and asks for another only when it is chosen from the list; so one is
 // chosen there, and its question is repeated for the rest. Nothing else on the pages is pressed.
-// Only the card is read. Purchases made with the PayPal wallet are paid by a card or bank account,
-// which has them already, so reading the wallet too would count them twice.
+// The balance is read off the page itself, which gives every currency's worth in dollars; crypto comes
+// from the answer its page receives. Purchases made with the PayPal wallet are not read: a card or bank
+// account paid them and has them already, so they would be counted twice.
 // Written from a masked recording of a card with one line on its statements, a payment. The latest
 // activity was empty, so the names its lines use are not confirmed: `describe` keeps the layout
 // (never the values) of what arrives, and lines that cannot be read are counted and reported.
-import { balanceHistory } from '../shared.js';
+import { balanceHistory, parseMoney } from '../shared.js';
 
-const ASK = /\/credit\/api\/graphql$/;
+const ASK = /\/credit\/api\/graphql$/, WALLET = /\/coincell-wallet$/, COINS = /\/crypto\/api\/currencies\/holdings\/?(\?|$)/;
 const num = (v) => { const x = v && typeof v === 'object' ? v.value : v, n = Number(String(x ?? '').replace(/[$,]/g, '')); return x == null || x === '' || !Number.isFinite(n) ? null : n; };
 const day = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? String(v).slice(0, 10) : null);
 const cents = (n) => Math.round(n * 100) / 100;
@@ -62,7 +63,14 @@ export default {
         return { detail: [`${got} of ${statements.length} statements, ended by: ${why}`] };
       },
     }] : []),
-  }],
+  }, {
+    go: '/myaccount/money/', waitFor: [], shows: '.balanceDetails-amount', timeout: 20_000, optional: true,
+    act: () => {
+      const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const rows = [...document.querySelectorAll('.multiCurrency-container > li')].map((li) => { const right = li.querySelector('.multiCurrency-label_right'), inUsd = text(right?.querySelector('.multiCurrencyLabel-secondaryText')); return { currency: text(li.querySelector('.multiCurrency-label_alignMiddle')), amount: text(right).replace(inUsd, '').trim(), inUsd }; });
+      window.__coincellCapture.push({ at: Date.now(), method: 'GET', url: `${location.origin}/coincell-wallet`, status: 200, body: { total: text(document.querySelector('.balanceDetails-amount')), rows } });
+    },
+  }, { go: '/myaccount/crypto', waitFor: [COINS], timeout: 20_000, optional: true }],
 
   build(captured) {
     const answers = captured.filter((c) => ASK.test(c.url) && c.status < 400).map((c) => c.body?.data).filter(Boolean);
@@ -83,11 +91,24 @@ export default {
     const transactions = [...lines.values()], latest = statements.at(-1)?.summary, closed = day(latest?.closingTime), billed = num(latest?.newBalance);
     const paid = closed ? transactions.filter((t) => t.amount > 0 && t.date > closed).reduce((s, t) => s + t.amount, 0) : 0;
     const due = owed <= 0 ? 0 : billed == null ? null : Math.max(0, cents(Math.min(billed - paid, owed)));
+    const others = [], notes = [], wallet = captured.filter((c) => WALLET.test(c.url)).at(-1)?.body;
+    if (wallet) {
+      // With one currency there may be only the total. A currency whose worth in dollars is not given cannot be counted.
+      const worth = wallet.rows.length ? wallet.rows.map((r) => (r.currency === 'USD' ? parseMoney(r.amount) : parseMoney(/[$]\s*[\d.,]+/.exec(r.inUsd)?.[0]))) : [parseMoney(wallet.total)];
+      if (worth.some((v) => v == null)) notes.push('a currency in the balance could not be valued');
+      if (worth.some((v) => v != null)) others.push({ id: 'balance', name: 'PayPal balance', type: 'cash', balance: cents(worth.reduce((s, v) => s + (v ?? 0), 0)), transactions: [] });
+    } else notes.push('the balance page did not load');
+    const coins = captured.filter((c) => COINS.test(c.url) && c.status < 400 && c.body).at(-1)?.body.data;
+    const holdings = (coins?.holdings ?? []).map((h) => {
+      const value = num(h.fiat_amount), quantity = num(h.asset_quantity?.quantity), change = num(h.gain_or_loss?.gain_or_loss_fiat_amount);
+      return { symbol: h.asset_quantity?.asset_symbol, name: h.asset_name, quantity, value, price: num(h.asset_exchange_rate?.fiat_amount) ?? (quantity ? value / quantity : null), costBasis: change == null ? null : cents(value - (/loss/i.test(h.gain_or_loss.gain_or_loss_status) ? -1 : 1) * Math.abs(change)), assetType: 'Crypto' };
+    }).filter((h) => h.symbol && h.value != null && h.quantity);
+    if (holdings.length) others.push({ id: 'crypto', name: 'PayPal crypto', type: 'investment', balance: num(coins.total_holdings) ?? cents(holdings.reduce((s, h) => s + h.value, 0)), holdings });
     const listed = card.statementHeadersOverview?.statementHeaders?.length ?? 0;
     return {
       accounts: [{ id: `CARD-${mask}`, name: answers.map((d) => d.revolvingCreditAccount?.product?.cardDisplayName).find(Boolean) || 'PayPal Cashback Mastercard', mask, type: 'credit', balance: -owed || 0, creditLimit: num(billing.creditLines?.creditLine),
-        dueAmount: due, dueDate: due ? day(billing.nextPaymentDueTime) ?? day(latest?.paymentDueTime) : null, transactions, history: balanceHistory(-owed || 0, transactions) }],
-      note: `${transactions.length} transactions, ${statements.length} of ${listed} statements${unread ? `, ${unread} lines not understood` : ''}${astray ? `, ${astray} statements whose lines do not add up` : ''}`,
+        dueAmount: due, dueDate: due ? day(billing.nextPaymentDueTime) ?? day(latest?.paymentDueTime) : null, transactions, history: balanceHistory(-owed || 0, transactions) }, ...others],
+      note: `${transactions.length} transactions, ${statements.length} of ${listed} statements${unread ? `, ${unread} lines not understood` : ''}${astray ? `, ${astray} statements whose lines do not add up` : ''}${notes.map((n) => `, ${n}`).join('')}`,
     };
   },
 };

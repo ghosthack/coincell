@@ -14,7 +14,7 @@ export default {
     for (let step = queue.shift(); step; step = queue.shift()) {
       await page.goto(`http://localhost:4713${step.go}`);
       await page.waitForSelector('#card-ready', { state: 'attached' });
-      const outcome = await page.evaluate(step.act, shared);
+      const outcome = (step.act && await page.evaluate(step.act, shared)) ?? {};
       if (outcome.error) throw new Error(outcome.error);
       Object.assign(shared, outcome);
       await page.waitForTimeout(300);

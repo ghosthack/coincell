@@ -48,6 +48,8 @@ export function buildWorld(now = new Date()) {
     sib: card('sierra', 'Sierra Blue Card', '72009', -31.5, 3000),   // never used in this story
     wil: card('willow', 'Willow Store Card', '2286', 0, 1500),   // a store's own card: one purchase a month
     mar: { ...card('marlow', 'Marlow Cashback Card', '6158', 0, 4000), statements: [] },   // a wallet's card, first used in September
+    mrb: bank('marlow', 'Marlow balance', null, 36),   // 31.40 in dollars, and pounds worth 4.60
+    mrc: bank('marlow', 'Marlow crypto', null, 120.5),
     ves: { ...bank('vesper', 'Vesper balance', null, 40), direct: [] },   // a payment app; `direct` holds payments it took straight from checking
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),

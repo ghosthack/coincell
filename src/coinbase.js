@@ -6,8 +6,8 @@ import { createPrivateKey, randomBytes, sign } from 'node:crypto';
 const VIEW_ONLY = 'Make a key with only the "View" permission, and delete this one at Coinbase.';
 
 // Coinbase makes two kinds of key: ECDSA, a block of text, and Ed25519, one line holding the 32 secret
-// bytes and the 32 public ones. Its documentation says only the first works for reading an account.
-// That is for Coinbase to say, not for us: both are read here, and the first question settles it.
+// bytes and the 32 public ones. Its documentation says only the first works for reading an account, but
+// the second has been seen to work (December 2026). So both are read, and the first question settles it.
 function readSecret(text) {
   // Line breaks may have been copied as the two characters \n, or lost altogether.
   const pem = /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/.exec(text.replace(/\\n/g, '\n'));
@@ -47,7 +47,7 @@ function pass({ username, password }, method, host, path) {
 async function ask(login, path, base) {
   const res = await fetch(base + path, { headers: { authorization: `Bearer ${pass(login, 'GET', new URL(base).host, path.replace(/\?.*/, ''))}` }, redirect: 'error', signal: AbortSignal.timeout(20_000) })
     .catch(() => { throw new Error('Coinbase could not be reached'); });
-  if (res.status === 401) throw new Error(`Coinbase did not accept the key. ${isEd(login) ? 'It was made with Ed25519, which Coinbase says does not work for reading an account: make one with ECDSA chosen under Advanced Settings.' : 'It may have been deleted, or be limited to another network address.'}`);
+  if (res.status === 401) throw new Error(`Coinbase did not accept the key. ${isEd(login) ? 'It may have been deleted, or be limited to another network address. If it is new, try one made with ECDSA, under Advanced Settings.' : 'It may have been deleted, or be limited to another network address.'}`);
   if (!res.ok) throw new Error(`Coinbase answered ${res.status}`);
   return res.json();
 }

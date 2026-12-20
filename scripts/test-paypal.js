@@ -18,6 +18,15 @@ check('a pending line is left out, and the due amount is never more than is owed
 check('a payment written below zero is still money in', paypal.build([card(0), statement('2026-06-18', 25, 0, [tx('PAYMENT', '2026-06-02', -25, 'PAYMENT')])]).accounts[0].transactions[0].amount === 25);
 check('lines that do not explain the balance are reported', /1 statements whose lines do not add up/.test(paypal.build([card(0), statement('2026-06-18', 0, 40, [tx('PURCHASE', '2026-06-02', 25, 'SHOP')])]).note));
 check('lines that cannot be read are reported', /1 lines not understood/.test(paypal.build([card(0, [{ formatted: 'x' }])]).note));
+const page = (total, rows) => ({ url: 'https://pay.example/coincell-wallet', status: 200, body: { total, rows } });
+const money = (...more) => paypal.build([card(0), ...more]).accounts.filter((x) => x.type !== 'credit');
+const two = money(page('$31.40', [{ currency: 'USD', amount: '$31.40', inUsd: '' }, { currency: 'GBP', amount: '£3.45', inUsd: '$4.60 in USD' }]));
+check('the balance is every currency, in dollars', two.length === 1 && two[0].balance === 36 && two[0].type === 'cash', two);
+check('with no list of currencies, the total is the balance', money(page('$1,031.40', []))[0].balance === 1031.4);
+check('a currency without a worth is said, not guessed', /could not be valued/.test(paypal.build([card(0), page('$5.00', [{ currency: 'USD', amount: '$5.00', inUsd: '' }, { currency: 'JPY', amount: '¥900', inUsd: '' }])]).note));
+const coins = (status, change) => ({ url: 'https://pay.example/myaccount/crypto/api/currencies/holdings/?currency_code=USD', status: 200, body: { data: { holdings: [{ asset_name: 'Bitcoin', asset_quantity: { asset_symbol: 'BTC', quantity: '0.001' }, fiat_amount: usd(100), gain_or_loss: { gain_or_loss_fiat_amount: usd(change), gain_or_loss_status: status } }], total_holdings: usd(100) } } });
+check('crypto, with what was paid for it after a loss', money(coins('LOSS', 20))[0].holdings[0].costBasis === 120 && money(coins('LOSS', -20))[0].holdings[0].costBasis === 120 && money(coins('GAIN', 20))[0].holdings[0].costBasis === 80);
+check('no crypto, no account for it', money(page('$5.00', [])).length === 1);
 let message = ''; try { paypal.build([]); } catch (e) { message = e.message; }
 check('no balance is an error, not a zero', /did not show a card balance/.test(message), message);
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');
