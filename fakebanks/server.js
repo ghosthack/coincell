@@ -25,6 +25,7 @@
 //   4713 Marlow Pay        a wallet with a card: username and password on two faces of one sign-in page; one address answers
 //                          every question about the card; the newest statement is drawn into its page, and the others are asked for when chosen from the list
 //   4714 Tidepool Exchange  no sign-in at all: an API that wants every question signed with a key, as Coinbase's does
+//   4716 Alder Invest      an API that wants a pair of keys, as eToro's does: positions, copied portfolios, orders not yet filled
 //   4715 Vesper Pay        a payment app: email, password, a page with only a "Send code" button, a nameless box that
 //                          goes on by itself at six digits; its lines come only as one file per month
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
@@ -775,6 +776,23 @@ createSite({ port: 4714, name: 'Tidepool Exchange', color: '#0b5fa5', handler: (
     spot_positions: [{ asset: 'BTC', total_balance_fiat: 900, total_balance_crypto: 0.01, cost_basis: money('700'), is_cash: false, account_type: 'ACCOUNT_TYPE_CRYPTO' }, { asset: 'ETH', total_balance_fiat: 200, total_balance_crypto: 0.05, cost_basis: money('150'), is_cash: false, account_type: 'ACCOUNT_TYPE_CRYPTO' },
       { asset: 'ETH', total_balance_fiat: 400, total_balance_crypto: 0.1, cost_basis: money('310'), is_cash: false, account_type: 'ACCOUNT_TYPE_STAKED_FUNDS' }, { asset: 'USD', total_balance_fiat: 50.5, total_balance_crypto: 50.5, cost_basis: money('0'), is_cash: true, account_type: 'ACCOUNT_TYPE_FIAT' }, { asset: 'DOGE', total_balance_fiat: 0, total_balance_crypto: 0, cost_basis: money('0'), is_cash: false }] } });
   return c.json({ error: 'NOT_FOUND' }, 404);
+} });
+
+// ---------- 4716 Alder Invest (an API with a pair of keys) ----------
+createSite({ port: 4716, name: 'Alder Invest', color: '#2c6e49', handler: (c) => {
+  if (c.path === '/') return c.html('<div class="box"><h2>Alder Invest</h2><p>There is nothing to sign in to. The demo keys are <code>demo-public-key</code> and <code>demo-user-key</code>.</p></div>');
+  if (!c.path.startsWith('/api/v1/')) return false;
+  const user = c.header('x-user-key');
+  if (c.header('x-api-key') !== 'demo-public-key' || !/^demo-(user|write|practice|silent)-key$/.test(user ?? '') || !/^[0-9a-f-]{36}$/.test(c.header('x-request-id') ?? '')) return c.json({ errorCode: 'Unauthorized' }, 401);
+  if (c.method !== 'GET') return c.json({ errorCode: 'Forbidden' }, 403);
+  if (c.path === '/api/v1/me') return user === 'demo-silent-key' ? c.json({ errorCode: 'Forbidden' }, 403) : c.json({ username: 'demo', scopes: ['etoro-public:real:read', ...(user === 'demo-write-key' ? ['etoro-public:real:write'] : [])] });
+  if (c.path === '/api/v1/trading/info/real/pnl') return user === 'demo-practice-key' ? c.json({ errorCode: 'Forbidden' }, 403) : c.json({ clientPortfolio: { credit: 500, bonusCredit: 0,
+    positions: [{ positionID: 1, instrumentID: 1001, mirrorID: 0, isBuy: true, amount: 300, units: 2, leverage: 1, unrealizedPnL: { pnL: 45.5 } }, { positionID: 2, instrumentID: 1001, mirrorID: 0, isBuy: true, amount: 100, units: 0.5, leverage: 1, unrealizedPnL: { pnL: -10 } }, { positionId: 3, instrumentId: 100000, mirrorId: 0, isBuy: true, amount: 200, units: 0.004, leverage: 1, unrealizedPnL: { pnL: 20 } }],
+    mirrors: [{ mirrorID: 9, parentUsername: 'someone', availableAmount: 40, closedPositionsNetProfit: 12, positions: [{ positionID: 4, instrumentID: 1002, mirrorID: 9, isBuy: true, amount: 150, units: 1, leverage: 1, unrealizedPnL: { pnL: -5 } }] }],
+    orders: [{ orderId: 1, instrumentId: 1002, amount: 50 }], ordersForOpen: [] } });
+  if (c.path === '/api/v1/market-data/instruments') { const ids = (c.url.searchParams.get('instrumentIds') ?? '').split(',').map(Number);
+    return c.json({ instrumentDisplayDatas: [{ instrumentID: 1001, symbolFull: 'AAPL', instrumentDisplayName: 'Apple', instrumentTypeID: 5 }, { instrumentID: 100000, symbolFull: 'BTC', instrumentDisplayName: 'Bitcoin', instrumentTypeID: 10 }].filter((x) => ids.includes(x.instrumentID)) }); }
+  return c.json({ errorCode: 'NotFound' }, 404);
 } });
 
 // ---------- 4715 Vesper Pay (a payment app; lines only as monthly files) ----------

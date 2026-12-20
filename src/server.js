@@ -168,7 +168,7 @@ const server = http.createServer(async (req, res) => {
     if (route === 'GET /api/status') {
       const { asOf, last } = getImports(), ext = extension();
       return json(res, 200, { extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
-        institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), usesKey: Boolean(b.usesKey), loginSavedAt: b.usesKey || ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
+        institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), usesKey: Boolean(b.usesKey), keyForm: b.keyForm, loginSavedAt: b.usesKey || ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
           readBy: ext.sites.includes(b.id) || b.viaExtension ? 'extension' : b.needsBrowser ? 'browser' : 'file' })) });
     }
     if (route === 'POST /api/retry') {   // let a saved login be tried again after it was refused or tried too often

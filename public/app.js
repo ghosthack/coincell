@@ -390,7 +390,8 @@ function askLogin(id) {
   $('login-inbox-label').textContent = 'Gmail inbox its codes arrive in (optional)';
   const inst = latest.institutions.find((i) => i.id === id);
   $('login-title').textContent = `${byKey ? 'Key' : 'Login'} for ${inst.name}`;
-  $('login-note').textContent = `Kept in ${latest.loginStore}${inst.loginSavedAt ? `. One was saved ${ago(inst.loginSavedAt)}; saving replaces it.` : '.'}${byKey ? ' It must be a key that can only view: one that could trade or move money is turned away.' : ''}`;
+  $('login-note').textContent = `Kept in ${latest.loginStore}${inst.loginSavedAt ? `. One was saved ${ago(inst.loginSavedAt)}; saving replaces it.` : '.'}${byKey ? ` ${inst.keyForm?.note ?? 'It must be a key that can only view: one that could trade or move money is turned away.'}` : ''}`;
+  if (byKey) { $('key-file').hidden = Boolean(inst.keyForm); [$('key-name-label').textContent, $('key-secret-label').textContent] = inst.keyForm?.fields ?? ['API key name or ID', 'Secret (private key)']; }
   $('login-user').value = ''; $('login-pass').value = ''; $('login-totp').value = ''; $('login-totp').placeholder = inst.makesCodes ? 'unchanged' : ''; $('login-inbox').value = inst.inbox ?? ''; $('login-error').hidden = true;
   $('login-inbox').placeholder = latest.codesInbox || 'the default inbox';
   for (const id of ['login-user', 'login-pass']) $(id).placeholder = inst.loginSavedAt ? 'unchanged' : '';
@@ -413,7 +414,7 @@ async function sendLogin(body) {
 }
 $('login-form').addEventListener('submit', async (e) => { e.preventDefault();
   if (!$('key-fields').hidden) { const file = $('login-key').files[0], name = $('key-name').value.trim(), privateKey = $('key-secret').value.trim();
-    if (!file && !(name && privateKey)) { $('login-error').textContent = 'Choose the key file, or paste both the key and its secret'; $('login-error').hidden = false; return; }
+    if (!file && !(name && privateKey)) { $('login-error').textContent = $('key-file').hidden ? 'Paste both keys' : 'Choose the key file, or paste both the key and its secret'; $('login-error').hidden = false; return; }
     return sendLogin({ keyFile: file ? await file.text() : JSON.stringify({ name, privateKey }) }); }
   sendLogin({ username: $('login-user').value.trim(), password: $('login-pass').value, totp: $('login-totp').value.trim() || undefined, inbox: $('login-inbox').value.trim() }); });
 $('login-remove').addEventListener('click', () => sendLogin({ remove: true }));
