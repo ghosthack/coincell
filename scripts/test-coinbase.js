@@ -32,6 +32,18 @@ try {
   if (process.argv[2]) await p.screenshot({ path: path.join(process.argv[2], 'key.png') });
   await p.locator('#login-key').setInputFiles(keyPath); await p.locator('#login-save').click(); await p.locator('#login-dialog').waitFor({ state: 'hidden' });
   check('the view-only key is saved', Boolean((await mine()).loginSavedAt));
+  await post('/api/logins', { site: 'tidepool', remove: true });
+  // The same key, pasted in two parts, with its line breaks copied as \n.
+  await p.reload(); await p.getByRole('button', { name: 'Settings' }).click(); await p.locator('[data-login=tidepool]').click();
+  await p.locator('#key-name').fill(secret.name); await p.locator('#login-save').click();
+  check('half a key is not enough', await p.locator('#login-error').isVisible());
+  await p.locator('#key-secret').fill(JSON.stringify(secret.privateKey));
+  if (process.argv[2]) await p.screenshot({ path: path.join(process.argv[2], 'key.png') });
+  await p.locator('#login-save').click(); await p.locator('#login-dialog').waitFor({ state: 'hidden' });
+  check('a key pasted in two parts is saved', Boolean((await mine()).loginSavedAt), await mine());
+  check('and does not stay in the page', await p.locator('#key-secret').inputValue() === '' && await p.locator('#key-name').inputValue() === '');
+  check('a secret that lost its line breaks still works', (await post('/api/logins', { site: 'tidepool', keyFile: JSON.stringify({ name: secret.name, privateKey: secret.privateKey.replace(/\n/g, ' ') }) })).ok === true);
+  check('a secret of the other kind says what to do', /ECDSA/.test((await post('/api/logins', { site: 'tidepool', keyFile: JSON.stringify({ name: '12345678-1234-1234-1234-123456789abc', privateKey: 'q83vEjRWeJCrze8SNFZ4kA==' }) })).error));
   const m = await refresh(); check('and read with', m.progress.state === 'done', m.progress);
   const a = (await get('/api/overview')).accounts.filter((x) => x.bank === 'tidepool'), h = (await get('/api/holdings')).filter((x) => /tidepool|coinbase/i.test(`${x.account_id} ${x.account_name}`)), eth = h.find((x) => x.symbol === 'ETH');
   check('one account, worth its total; a deleted portfolio is left out', a.length === 1 && a[0].balance === 1550.5 && a[0].type === 'investment', a);

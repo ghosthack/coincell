@@ -5,12 +5,17 @@ import { createPrivateKey, randomBytes, sign } from 'node:crypto';
 
 const VIEW_ONLY = 'Make a key with only the "View" permission, and delete this one at Coinbase.';
 
-/** The key file Coinbase gives you ({ name, privateKey }), checked and tidied. */
+/** The key file Coinbase gives you ({ name, privateKey }; some have an id in place of the name), checked and tidied. The two parts may also have been pasted. */
 export function parseKeyFile(text) {
   let file;
   try { file = JSON.parse(String(text ?? '')); } catch { throw new Error('That is not the key file Coinbase gives you (a .json file)'); }
-  const name = file?.name, secret = file?.privateKey;
-  if (typeof name !== 'string' || !/^organizations\/[\w-]+\/apiKeys\/[\w-]+$/.test(name) || typeof secret !== 'string') throw new Error('That file is not a Coinbase API key. If the key was made with Ed25519, make a new one with ECDSA.');
+  const unwrap = (v) => (typeof v === 'string' ? v.trim().replace(/^"([\s\S]*)"$/, '$1').trim() : v), name = unwrap(file?.name ?? file?.id);   // pasted with its quotes, perhaps
+  let secret = unwrap(file?.privateKey);
+  if (typeof name !== 'string' || !/^(organizations\/[\w-]+\/apiKeys\/[\w-]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(name) || typeof secret !== 'string') throw new Error('That is not a Coinbase API key: its name looks like organizations/…/apiKeys/…');
+  // Line breaks may have been copied as the two characters \n, or lost altogether.
+  const pem = /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/.exec(secret.replace(/\\n/g, '\n'));
+  if (!pem) throw new Error('The secret should start with -----BEGIN EC PRIVATE KEY-----. One that does not was made with Ed25519: make a new key, with ECDSA chosen under Advanced Settings.');
+  secret = `-----BEGIN ${pem[1]}-----\n${pem[2].replace(/\s+/g, '').replace(/.{64}(?=.)/g, '$&\n')}\n-----END ${pem[1]}-----\n`;
   let key;
   try { key = createPrivateKey(secret); } catch { throw new Error('The private key in that file cannot be read. Make the key with the ECDSA signature algorithm.'); }
   if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new Error('Coinbase needs a key made with the ECDSA signature algorithm. Make a new one.');

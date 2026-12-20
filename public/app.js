@@ -376,7 +376,7 @@ function askLogin(id) {
   hideAll();
   loginFor = id;
   const byKey = Boolean(latest.institutions.find((i) => i.id === id)?.usesKey);
-  $('login-fields').hidden = id === DEFAULT || byKey; $('key-fields').hidden = !byKey; $('login-key').value = '';
+  $('login-fields').hidden = id === DEFAULT || byKey; $('key-fields').hidden = !byKey; $('login-key').value = ''; $('key-name').value = ''; $('key-secret').value = '';
   $('login-inbox').hidden = $('login-inbox-label').hidden = byKey; $('login-remove').textContent = byKey ? 'Remove saved key' : 'Remove saved login';
   $('login-error').hidden = true;
   if (id === DEFAULT) {
@@ -405,13 +405,16 @@ $('login-dialog').addEventListener('click', (e) => {
   const field = $(b.dataset.reveal), show = field.type === 'password';
   field.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', String(show));
 });
-$('login-dialog').addEventListener('close', hideAll);
+const forgetKey = () => { for (const id of ['login-key', 'key-name', 'key-secret']) $(id).value = ''; };   // a secret does not stay in the page
+$('login-dialog').addEventListener('close', () => { hideAll(); forgetKey(); });
 async function sendLogin(body) {
-  try { if (loginFor === DEFAULT) await post('/api/settings', { codesInbox: body.inbox }); else await post('/api/logins', { site: loginFor, ...body }); $('login-pass').value = ''; $('login-totp').value = ''; $('login-dialog').close(); showStanding(await api('/api/status')); }
+  try { if (loginFor === DEFAULT) await post('/api/settings', { codesInbox: body.inbox }); else await post('/api/logins', { site: loginFor, ...body }); $('login-pass').value = ''; $('login-totp').value = ''; forgetKey(); $('login-dialog').close(); showStanding(await api('/api/status')); }
   catch (e) { $('login-error').textContent = e.message; $('login-error').hidden = false; }
 }
 $('login-form').addEventListener('submit', async (e) => { e.preventDefault();
-  if (!$('key-fields').hidden) { const file = $('login-key').files[0]; if (!file) { $('login-error').textContent = 'Choose the key file first'; $('login-error').hidden = false; return; } return sendLogin({ keyFile: await file.text() }); }
+  if (!$('key-fields').hidden) { const file = $('login-key').files[0], name = $('key-name').value.trim(), privateKey = $('key-secret').value.trim();
+    if (!file && !(name && privateKey)) { $('login-error').textContent = 'Choose the key file, or paste both the key and its secret'; $('login-error').hidden = false; return; }
+    return sendLogin({ keyFile: file ? await file.text() : JSON.stringify({ name, privateKey }) }); }
   sendLogin({ username: $('login-user').value.trim(), password: $('login-pass').value, totp: $('login-totp').value.trim() || undefined, inbox: $('login-inbox').value.trim() }); });
 $('login-remove').addEventListener('click', () => sendLogin({ remove: true }));
 $('login-cancel').addEventListener('click', () => { $('login-pass').value = ''; $('login-totp').value = ''; $('login-dialog').close(); });
