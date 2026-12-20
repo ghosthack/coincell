@@ -148,10 +148,10 @@
   .cc::before, .cc::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
   .cc::before { background: var(--band); clip-path: polygon(62% 0, 78% 0, 100% 35%, 100% 60%); }
   .cc::after { background: var(--corner); clip-path: polygon(78% 0, 100% 0, 100% 35%); }
-  /* The quieter look: the same three colours, in the same places, but only as a border around a plain card. */
+  /* The quieter look: a plain card, with a border that runs from its first colour to its third. */
   [data-cards="border"] .cc { background: var(--surface-1); color: var(--text-primary); box-shadow: none; }
   [data-cards="border"] .cc::before { clip-path: none; padding: 4px; border-radius: inherit;
-    background: linear-gradient(to bottom left, var(--corner) 20%, var(--band) 20.5% 36%, var(--base) 36.5%);
+    background: linear-gradient(to top right, var(--base), var(--corner));
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
   [data-cards="border"] .cc::after { clip-path: none; background: none; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(128 128 128 / .35); outline: 1px solid rgb(128 128 128 / .3); outline-offset: -5px; }   /* a line on each side, so a white stretch is still seen as border */
   .cc-name { font-weight: 620; line-height: 1.25; max-width: 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

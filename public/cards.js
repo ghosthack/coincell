@@ -2,7 +2,7 @@
 // The credit cards, drawn as cards. The first colour is the card itself and everything is written on
 // it, in black or white, whichever reads better; the other two are the bands across its corner, where
 // nothing is written. So any three colours you pick stay readable. In the "Border" look (the one you get
-// first) the three colours are only a border, and the writing is the page's own.
+// first) the first colour runs into the third along a border, the second is not used, and the writing is the page's own.
 const CARD_COLOURS = [   // [which cards, the sets of colours they share out]
   [(a) => /jetblue/i.test(a.name), [['#0a3a8c', '#4caf50', '#ffffff']]],
   [(a) => a.bank === 'chase', [['#0b2f6b', '#c5ccd6', '#ffffff'], ['#c9d0d9', '#1858b8', '#ffffff'], ['#1f66cc', '#ffffff', '#b9c2ce'], ['#f7f9fc', '#1858b8', '#b9c2ce'], ['#43597a', '#c5ccd6', '#ffffff'], ['#a9cbf2', '#0b2f6b', '#ffffff']]],
