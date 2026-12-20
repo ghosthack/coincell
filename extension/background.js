@@ -87,7 +87,7 @@ async function readByCapture(tab, site, log) {
         // it has to still be there after a few seconds.
         onLoginPage = now.status === 'complete' && plan.loggedOut?.test(new URL(now.url).pathname + new URL(now.url).hash) ? onLoginPage + 1 : 0;
         if (onLoginPage >= 10) throw new Error(LOGIN_FIRST);
-        const have = await inPage(tab.id, (ps) => ps.map((p) => (window.__coincellCapture ?? []).some((e) => new RegExp(p).test(e.url) && e.status < 400)), [patterns]).catch(() => null);
+        const have = await inPage(tab.id, (ps, shown) => [...ps.map((p) => (window.__coincellCapture ?? []).some((e) => new RegExp(p).test(e.url) && e.status < 400)), !shown || Boolean(document.querySelector(shown))], [patterns, step.shows ?? null]).catch(() => null);   // `shows`: something that must be on the page
         if (have?.every(Boolean)) { if (asked) await say(site, 'working', 'Reading'); break; }   // null while the page is still loading
         // A site you sign in to yourself, on an address that does not change: say so, and wait there for you.
         if (step.byHand && Date.now() - started > 12_000) {

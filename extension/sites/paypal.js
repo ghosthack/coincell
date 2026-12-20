@@ -1,6 +1,7 @@
 // PayPal Cashback Mastercard, by capture. The card's page asks one question that brings the balance,
-// the limit, the latest activity and the list of statements; the statements page asks for one
-// statement, and the same question is repeated for the others. Nothing on the pages is pressed.
+// the limit, the latest activity and the list of statements. The statements page has the newest
+// statement drawn into it and asks for another only when it is chosen from the list; so one is
+// chosen there, and its question is repeated for the rest. Nothing else on the pages is pressed.
 // Only the card is read. Purchases made with the PayPal wallet are paid by a card or bank account,
 // which has them already, so reading the wallet too would count them twice.
 // Written from a masked recording of a card with one line on its statements, a payment. The latest
@@ -36,13 +37,19 @@ export default {
       return { statements: (o.statementHeadersOverview?.statementHeaders ?? []).map((s) => s.statementId).filter((id) => typeof id === 'string' && id) };
     },
     expand: (shared) => (shared.statements?.length ? [{
-      go: '/myaccount/credit/cashback/statements', waitFor: [ASK], timeout: 25_000, optional: true,
+      go: '/myaccount/credit/cashback/statements', waitFor: [], shows: '[role=menuitemradio] a', timeout: 25_000, optional: true,
       act: async ({ statements }) => {
         const asked = (e) => { try { return JSON.parse(e.sent.body); } catch { return null; } };
         const own = () => (window.__coincellCapture ?? []).find((e) => e.status < 400 && e.body?.data?.revolvingCreditStatement && asked(e)?.variables?.statementId);
-        for (const end = Date.now() + 15_000; Date.now() < end && !own(); ) await new Promise((r) => setTimeout(r, 400));
+        const entries = [...document.querySelectorAll('[role=menuitemradio] a')].filter((a) => new URL(a.href || '#', location.href).pathname.startsWith('/myaccount/credit/'));
+        // The first is the one already open, which is not asked for; with a single statement it is all there is to try.
+        for (const entry of [...entries.slice(1, 4), ...entries.slice(0, 1)]) {
+          if (own()) break;
+          entry.click();
+          for (const end = Date.now() + 6000; Date.now() < end && !own(); ) await new Promise((r) => setTimeout(r, 300));
+        }
         const from = own();
-        if (!from) return { detail: [`${statements.length} statements listed, none loaded by the page`] };
+        if (!from) return { detail: [`${statements.length} statements listed, ${entries.length} on the page, none loaded`] };
         const question = asked(from);
         let got = 1, why = 'every statement read';
         for (const statementId of statements) {

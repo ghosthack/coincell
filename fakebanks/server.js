@@ -23,7 +23,7 @@
 //   4711 Sierra Card        every feed is a POST that names the card by a token; one statement period per question, and some are empty
 //   4712 Willow Store Card  the sign-in page is drawn by a script; the home page asks for everything by itself, the activity last
 //   4713 Marlow Pay        a wallet with a card: username and password on two faces of one sign-in page; one address answers
-//                          every question about the card, and the statements page loads only the newest statement
+//                          every question about the card; the newest statement is drawn into its page, and the others are asked for when chosen from the list
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -717,6 +717,7 @@ createSite({ port: 4713, name: 'Marlow Pay', color: '#1f3f7a', handler: (c) => {
       creditInstrumentsOverview: { creditInstruments: [{ creditInstrumentId: 'x', type: 'WALLET', status: 'ACTIVE', lastDigits: '0001' }, { creditInstrumentId: 'y', type: 'PHYSICAL', status: 'ACTIVE', lastDigits: a.last4 }] },
       statementHeadersOverview: { statementHeaders: [...a.statements].reverse().map((s) => ({ statementId: s.date })) } } } });
     if (operationName === 'StatementDetails') {
+      if (c.header('x-api-version') !== '2') return c.json({ errors: [{ message: 'VERSION' }] }, 400);
       const i = a.statements.findIndex((s) => s.date === variables.statementId), s = a.statements[i];
       if (!s) return c.json({ errors: [{ message: 'NO_SUCH_STATEMENT' }] }, 400);
       return c.json({ data: { revolvingCreditStatement: { id: s.date, summary: { closingTime: `${s.date}T07:00:00Z`, previousBalance: usdOf(s.before), newBalance: usdOf(s.after), paymentDueTime: `${s.dueDate}T07:00:00Z` }, activities: lines(a.statements[i - 1]?.date ?? '', s.date) }, revolvingCreditAccount: { product: { cardDisplayName: a.name } } } });
@@ -724,13 +725,17 @@ createSite({ port: 4713, name: 'Marlow Pay', color: '#1f3f7a', handler: (c) => {
     return c.json({ errors: [{ message: 'UNKNOWN' }] }, 400);
   }
   if (!session) return c.redirect('/signin');
-  const ask = `const ask = (operationName, variables = {}) => fetch('/myaccount/credit/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': crypto.randomUUID() }, body: JSON.stringify({ operationName, variables: { creditProductIdentifier: 'DEMO_CARD', ...variables }, query: 'query ' + operationName }) }).then((r) => r.json());
+  const ask = `const ask = (operationName, variables = {}, more = {}) => fetch('/myaccount/credit/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': crypto.randomUUID(), ...more }, body: JSON.stringify({ operationName, variables: { creditProductIdentifier: 'DEMO_CARD', ...variables }, query: 'query ' + operationName }) }).then((r) => r.json());
     const ready = () => { const i = document.createElement('i'); i.id = 'card-ready'; document.body.append(i); };`;
   if (path === '/myaccount/summary') return c.html('<div class="box"><h2>Wallet</h2><a class="btn" href="#send">Send</a> <a href="/myaccount/credit/cashback">Marlow Cashback Card</a></div><i id="wallet-ready"></i>');
   if (path === '/myaccount/credit/cashback') return c.html(`<div class="box"><h1>${a.name}</h1><p id="owed">Loading</p><button type="button">Pay now</button></div><script>${ask}
     setTimeout(() => ask('Summary').then((d) => { document.getElementById('owed').textContent = 'Current balance $' + d.data.revolvingCreditServicingOverview.accountOverview.revolvingCreditDetails.billing.currentBalance.value; ready(); }), 500);</script>`);
-  if (path === '/myaccount/credit/cashback/statements') return c.html(`<div class="box"><h1>Statements</h1><p id="s">Loading</p></div><script>${ask}
-    setTimeout(() => ask('StatementDetails', { creditAccountId: 'DEMO-1', statementId: '${a.statements.at(-1)?.date}' }).then((d) => { document.getElementById('s').textContent = d.data.revolvingCreditStatement.id; ready(); }), 500);</script>`);
+  if (path === '/myaccount/credit/cashback/statements') return c.html(`<div class="box"><h1>Statements</h1><div id="list"></div><p id="s">${a.statements.at(-1)?.date}: $${a.statements.at(-1)?.after}</p><button type="button">Get payment assistance</button></div><script>${ask}
+    const days = ${JSON.stringify([...a.statements].reverse().map((s) => s.date))}; let open = days[0];
+    setTimeout(() => { document.getElementById('list').innerHTML = '<menu role="menu">' + days.map((d) => '<li role="menuitemradio"><a href="/myaccount/credit/cashback/statements?id=' + d + '" data-day="' + d + '">' + d + '</a></li>').join('') + '</menu>';
+      document.getElementById('list').addEventListener('click', (e) => { const d = e.target.closest('a')?.dataset.day; if (!d) return; e.preventDefault(); if (d === open) return; open = d;   // the one already open is not asked for again
+        ask('StatementDetails', { creditAccountId: 'DEMO-1', statementId: d }, { 'x-api-version': '2' }).then((r) => { document.getElementById('s').textContent = r.data.revolvingCreditStatement.id; }); });
+      ready(); }, 500);</script>`);
   return false;
 } });
 
