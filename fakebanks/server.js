@@ -22,6 +22,8 @@
 //                          with the page's own headers; transactions only as an export of at most a year; a savings account with monthly totals
 //   4711 Sierra Card        every feed is a POST that names the card by a token; one statement period per question, and some are empty
 //   4712 Willow Store Card  the sign-in page is drawn by a script; the home page asks for everything by itself, the activity last
+//   4713 Marlow Pay        a wallet with a card: username and password on two faces of one sign-in page; one address answers
+//                          every question about the card, and the statements page loads only the newest statement
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -686,6 +688,49 @@ createSite({ port: 4712, name: 'Willow Store Card', color: '#4b6b3c', handler: (
       await ask('/transactions/v1/postedtransactions', { readCount: 50, flexLinePay: false });
       const i = document.createElement('i'); i.id = 'activity-ready'; document.body.append(i);
     })();</script>`);
+  return false;
+} });
+
+// ---------- 4713 Marlow Pay (one address for every question, one statement at a time) ----------
+createSite({ port: 4713, name: 'Marlow Pay', color: '#1f3f7a', handler: (c) => {
+  const { path, method, session, world } = c, a = world.accounts.mar, usdOf = (n) => ({ value: n.toFixed(2), currencyCode: 'USD', __typename: 'Money' });
+  if (path === '/logout') { c.end(); return c.redirect('/signin'); }
+  if (path === '/signin' && method === 'POST') { const b = c.body(); if (b.login_email !== 'demo' || b.login_password !== 'marlow-demo') return c.json({ error: 'NO' }, 401); c.start({}); return c.json({ ok: true }); }
+  if (path === '/signin') return c.html(`<div class="box"><h1>Log in to your account</h1><p class="err" id="bad"></p><form name="login"><div id="face1"><label>Email or mobile number<input id="email" name="login_email" type="email"></label><button type="submit" id="btnNext">Next</button></div>
+    <div id="face2" style="display:none"><label>Password<input id="password" name="login_password" type="password"></label><button type="submit" id="btnLogin">Log In</button></div>
+    <div id="captcha" style="display:none"><input name="captchaCode" type="text"></div></form><p>Demo login: <code>demo</code> / <code>marlow-demo</code></p></div><script>
+    const $ = (id) => document.getElementById(id), form = document.forms.login;
+    form.noValidate = true;
+    form.addEventListener('submit', async (e) => { e.preventDefault();
+      if ($('face2').style.display === 'none') { if (!form.login_email.value) return; setTimeout(() => { $('face1').style.display = 'none'; $('face2').style.display = ''; }, 900); return; }
+      const r = await fetch('/signin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login_email: form.login_email.value, login_password: form.login_password.value }) });
+      if (r.ok) location.href = '/myaccount/summary'; else $('bad').textContent = 'That did not match.'; });</script>`);
+  if (path === '/myaccount/credit/api/graphql') {
+    if (!session) return c.json({ errors: [{ message: 'UNAUTHENTICATED' }] }, 401);
+    const { operationName, variables = {}, query } = c.body();
+    if (method !== 'POST' || !c.header('x-csrf-token') || !query || variables.creditProductIdentifier !== 'DEMO_CARD') return c.json({ errors: [{ message: 'BAD_REQUEST' }] }, 400);
+    const lines = (from, to) => a.tx.filter((t) => t.date > from && t.date <= to).reverse().map((t) => ({ id: t.id, type: t.type, description: t.desc, settled: true, transactionTime: `${t.date}T08:00:00Z`, businessName: null, amount: usdOf(Math.abs(t.amount)) }));
+    if (operationName === 'Summary') return c.json({ data: { revolvingCreditServicingOverview: { creditAccountId: 'DEMO-1',
+      accountOverview: { revolvingCreditDetails: { billing: { creditLines: { creditLine: usdOf(a.limit) }, currentBalance: usdOf(-a.bal), formattedStatementBalance: null, nextPaymentDueTime: a.statement.remaining ? `${a.statement.dueDate}T07:00:00Z` : null } } },
+      // The latest activity overlaps the newest statement, and has a line that is still pending.
+      activitiesOverview: { activities: [{ id: 'P1', type: 'PURCHASE', description: 'STILL PENDING', settled: false, transactionTime: `${world.today}T08:00:00Z`, businessName: null, amount: usdOf(5) }, ...lines(a.statements.at(-2)?.date ?? '', world.today)] },
+      creditInstrumentsOverview: { creditInstruments: [{ creditInstrumentId: 'x', type: 'WALLET', status: 'ACTIVE', lastDigits: '0001' }, { creditInstrumentId: 'y', type: 'PHYSICAL', status: 'ACTIVE', lastDigits: a.last4 }] },
+      statementHeadersOverview: { statementHeaders: [...a.statements].reverse().map((s) => ({ statementId: s.date })) } } } });
+    if (operationName === 'StatementDetails') {
+      const i = a.statements.findIndex((s) => s.date === variables.statementId), s = a.statements[i];
+      if (!s) return c.json({ errors: [{ message: 'NO_SUCH_STATEMENT' }] }, 400);
+      return c.json({ data: { revolvingCreditStatement: { id: s.date, summary: { closingTime: `${s.date}T07:00:00Z`, previousBalance: usdOf(s.before), newBalance: usdOf(s.after), paymentDueTime: `${s.dueDate}T07:00:00Z` }, activities: lines(a.statements[i - 1]?.date ?? '', s.date) }, revolvingCreditAccount: { product: { cardDisplayName: a.name } } } });
+    }
+    return c.json({ errors: [{ message: 'UNKNOWN' }] }, 400);
+  }
+  if (!session) return c.redirect('/signin');
+  const ask = `const ask = (operationName, variables = {}) => fetch('/myaccount/credit/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': crypto.randomUUID() }, body: JSON.stringify({ operationName, variables: { creditProductIdentifier: 'DEMO_CARD', ...variables }, query: 'query ' + operationName }) }).then((r) => r.json());
+    const ready = () => { const i = document.createElement('i'); i.id = 'card-ready'; document.body.append(i); };`;
+  if (path === '/myaccount/summary') return c.html('<div class="box"><h2>Wallet</h2><a class="btn" href="#send">Send</a> <a href="/myaccount/credit/cashback">Marlow Cashback Card</a></div><i id="wallet-ready"></i>');
+  if (path === '/myaccount/credit/cashback') return c.html(`<div class="box"><h1>${a.name}</h1><p id="owed">Loading</p><button type="button">Pay now</button></div><script>${ask}
+    setTimeout(() => ask('Summary').then((d) => { document.getElementById('owed').textContent = 'Current balance $' + d.data.revolvingCreditServicingOverview.accountOverview.revolvingCreditDetails.billing.currentBalance.value; ready(); }), 500);</script>`);
+  if (path === '/myaccount/credit/cashback/statements') return c.html(`<div class="box"><h1>Statements</h1><p id="s">Loading</p></div><script>${ask}
+    setTimeout(() => ask('StatementDetails', { creditAccountId: 'DEMO-1', statementId: '${a.statements.at(-1)?.date}' }).then((d) => { document.getElementById('s').textContent = d.data.revolvingCreditStatement.id; ready(); }), 500);</script>`);
   return false;
 } });
 

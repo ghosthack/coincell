@@ -16,6 +16,7 @@ import barclays from './sites/barclays.js';
 import amex from './sites/amex.js';
 import apple from './sites/apple.js';
 import target from './sites/target.js';
+import paypal from './sites/paypal.js';
 
 export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:4680' };
 
@@ -56,6 +57,9 @@ export const SITES = [
   { id: 'target', name: 'Target Card', match: /^https:\/\/mytargetcirclecard\.target\.com\//, capture: target, target: 'real',
     home: 'https://mytargetcirclecard.target.com/home', loggedIn: /^https:\/\/mytargetcirclecard\.target\.com\/(home|account)\b/,
     signIn: /^https:\/\/mytargetcirclecard\.target\.com\/ecs\/auth\b/, code: sender('target.com') },
+  { id: 'paypal', name: 'PayPal', match: /^https:\/\/www\.paypal\.com\//, capture: paypal, target: 'real',
+    home: 'https://www.paypal.com/myaccount/credit/cashback', loggedIn: /^https:\/\/www\.paypal\.com\/myaccount\//,
+    signIn: /^https:\/\/www\.paypal\.com\/(signin|authflow)\b/, code: sender('paypal.com') },
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
     home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
@@ -91,6 +95,8 @@ export const SITES = [
     home: 'http://localhost:4711/overview', loggedIn: /^http:\/\/localhost:4711\/(dashboard|overview|activity)/, signIn: /^http:\/\/localhost:4711\/en-us\/account\/login/ },
   { id: 'willow', name: 'Willow Store Card (demo)', match: /^http:\/\/localhost:4712\//, capture: target, target: 'demo',   // the same reader as the Target card, on a copy of its layout
     home: 'http://localhost:4712/home', loggedIn: /^http:\/\/localhost:4712\/(home|account)\b/, signIn: /^http:\/\/localhost:4712\/ecs\/auth\b/ },
+  { id: 'marlow', name: 'Marlow Pay (demo)', match: /^http:\/\/localhost:4713\//, capture: paypal, target: 'demo',   // the same reader as PayPal, on a copy of its layout
+    home: 'http://localhost:4713/myaccount/credit/cashback', loggedIn: /^http:\/\/localhost:4713\/myaccount\//, signIn: /^http:\/\/localhost:4713\/signin\b/ },
   { id: 'orchard', name: 'Orchard Card (demo)', match: /^http:\/\/localhost:4710\//, capture: apple, target: 'demo',   // the same reader as Apple, on a copy of its layout
     home: 'http://localhost:4710/', loggedIn: /^http:\/\/localhost:4710\// },
 ];

@@ -51,21 +51,22 @@ try {
     4710: async (t) => { await t.fill('#account', 'demo'); await t.fill('#password', 'orchard-demo'); await t.click('#sign-in'); await t.waitForSelector('.card-balance'); },
     4711: async (t) => { await t.fill('#eliloUserID', 'demo'); await t.fill('#eliloPassword', 'sierra-demo'); await t.click('#loginSubmit'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4712: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'willow-demo'); await t.click('#login'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
+    4713: async (t) => { await t.fill('#email', 'demo'); await t.click('#btnNext'); await t.fill('#password', 'marlow-demo'); await t.click('#btnLogin'); await t.waitForSelector('#wallet-ready', { state: 'attached' }); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
   for (const [port, login] of Object.entries(logins)) {
     const t = tabs[port] = await context.newPage();
-    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/' }[port] ?? 'login'}`);
+    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/', 4713: 'signin' }[port] ?? 'login'}`);
     await login(t);
   }
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
-  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 10, null, { timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 11, null, { timeout: 60_000 });
   const sent = await results(p);
   for (const line of sent) console.log('send all    ->', line);
-  if (sent.length !== 10 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
+  if (sent.length !== 11 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
@@ -86,7 +87,7 @@ try {
   await dash('/api/refresh', { bank: 'all' });
   let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress));
   console.log('refresh all ->', states(st));
-  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 10 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all ten sites through the extension');
+  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 11 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all eleven sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
 
   // Logged out of one site: it is reported as needing a login, with the login page left open ...
@@ -110,7 +111,7 @@ try {
   //   takes keys, one at a time) asks for the username and password on separate pages and then
   //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
   //   security question, which nothing here can answer.
-  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo' };
+  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo' };
   const one = (s, id) => s.institutions.find((i) => i.id === id);
   const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
   for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });   // Kestrel wants an authenticator code: coincell is given the setup key and makes the codes
@@ -151,7 +152,7 @@ try {
   const harborNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '';
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
   else console.log('promotion   -> harborline landed on a promotion after signing in, and coincell went on to the accounts');
-  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);
 

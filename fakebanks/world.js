@@ -47,6 +47,7 @@ export function buildWorld(now = new Date()) {
     sie: { ...card('sierra', 'Sierra Summit Card', '61004', 0, 9000), statements: [] },   // hardly used: some periods have nothing in them
     sib: card('sierra', 'Sierra Blue Card', '72009', -31.5, 3000),   // never used in this story
     wil: card('willow', 'Willow Store Card', '2286', 0, 1500),   // a store's own card: one purchase a month
+    mar: { ...card('marlow', 'Marlow Cashback Card', '6158', 0, 4000), statements: [] },   // a wallet's card, first used in September
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
@@ -155,6 +156,13 @@ export function buildWorld(now = new Date()) {
     if (dom === 21) { A.sie.statement = { balance: cents(-A.sie.bal), remaining: cents(Math.max(0, -A.sie.bal)), closeDate: date, dueDate: null }; A.sie.statements.push(date); }
     if (dom === 14) post('wil', date, 'WILLOW STORE #88', -cents(21.35 + d.getMonth() * 1.7), 'Purchase');
     if (dom === 10 && A.wil.statement.remaining > 0) { const due = A.wil.statement.remaining; post('wil', date, 'ONLINE PAYMENT', due, 'Payment'); schedule(d, 1, (dt) => post('chk', dt, 'WILLOW CARD PYMT', -due, 'ACH')); }
+    if (date >= '2026-09-01') {   // Marlow: look-alike purchases, a refund, and a statement on the 18th
+      if (dom === 5 || dom === 25) post('mar', date, dom === 5 ? 'EXAMPLE GAMES' : 'CORNER FLORIST', -cents(16.2 + d.getMonth() + dom / 10), 'PURCHASE');
+      if (date === '2026-10-25') post('mar', date, 'CORNER FLORIST', -cents(16.2 + d.getMonth() + dom / 10), 'PURCHASE');
+      if (date === '2026-11-27') post('mar', date, 'EXAMPLE GAMES', 12.4, 'REFUND');
+      if (dom === 11 && A.mar.statement.remaining > 0) { const due = A.mar.statement.remaining; post('mar', date, 'ONLINE PAYMENT', due, 'PAYMENT'); schedule(d, 1, (dt) => post('chk', dt, 'MARLOW CARD PYMT', -due, 'ACH')); }
+      if (dom === 18) { const before = A.mar.statement.balance; A.mar.statement = { balance: cents(-A.mar.bal), remaining: cents(Math.max(0, -A.mar.bal)), closeDate: date, dueDate: iso(new Date(d.getFullYear(), d.getMonth() + 1, 13)) }; A.mar.statements.push({ date, before, after: A.mar.statement.balance, dueDate: A.mar.statement.dueDate }); }
+    }
     // Orchard: purchases, a monthly installment (which moves from "later" to the balance), a payment from checking, and savings that only show monthly totals.
     if (dom === 7 || dom === 23) post('orc', date, dom === 7 ? 'Example Books, Music & More' : 'Example "Corner" Cafe', -cents(18.4 + d.getMonth() + dom / 10), 'Purchase');
     if (date === '2026-08-12') post('orc', date, 'Example Books, Music & More', 12.5, 'Credit');
