@@ -150,13 +150,16 @@
   .cc::after { background: var(--corner); clip-path: polygon(78% 0, 100% 0, 100% 35%); }
   .cc-name { font-weight: 620; line-height: 1.25; max-width: 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .cc-number { font-size: 12px; letter-spacing: .06em; margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .cc-balance { margin-top: auto; font-size: 22px; font-weight: 640; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+  .cc-middle { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .cc-network { flex: none; width: 42px; height: 27px; border-radius: 5px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.14); margin-bottom: 2px; }
+  .cc-balance { font-size: 22px; font-weight: 640; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
   .cc-last { display: flex; gap: 10px; justify-content: space-between; font-size: 12px; margin-top: 6px; }
   .cc-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cc-amount { flex: none; font-variant-numeric: tabular-nums; }
   .cc-colours { position: absolute; z-index: 1; top: 8px; right: 8px; width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }
   .cc-colours svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
   .cc:hover .cc-colours, .cc-colours:focus-visible { opacity: 1; } @media (hover: none) { .cc-colours { opacity: 1; } }
   #cards-dialog .cc { margin: 12px 0; }
+  #cards-dialog select { width: 100%; }
   .cc-pickers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .cc-pickers input { display: block; width: 100%; height: 34px; padding: 3px; margin-top: 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-1); cursor: pointer; }
   .foot { margin-top: 10px; font-size: 13px; color: var(--text-secondary); }
 </style>
@@ -200,7 +203,7 @@
   <section class="card" id="cards-section" hidden>
     <div class="card-head"><h2>Credit cards</h2></div>
     <div class="cc-grid" id="cards"></div>
-    <dialog id="cards-dialog" aria-label="Card colors"></dialog>
+    <dialog id="cards-dialog" aria-label="Edit card"></dialog>
   </section>
 
   <section class="card">

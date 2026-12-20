@@ -41,11 +41,20 @@ try {
   await face('1111').hover(); await face('1111').locator('.cc-colours').click(); await p.locator('#cards-dialog').getByRole('button', { name: 'Original' }).click();
   await p.locator('#cards-dialog').waitFor({ state: 'hidden' }); await open();
   check('and the original comes back', JSON.stringify(await colour('1111')) === JSON.stringify(first), [first, await colour('1111')]);
+  const logo = (id) => face(id).locator('.cc-network').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')).join());
+  check('a card whose name does not tell its network has no logo', await logo('1111') === '', await logo('1111'));
+  await face('1111').hover(); await face('1111').locator('.cc-colours').click(); await p.locator('#cc-network-choice').selectOption('mastercard');
+  await p.getByRole('button', { name: 'Save', exact: true }).and(p.locator('#cards-dialog button')).click(); await p.locator('#cards-dialog').waitFor({ state: 'hidden' });
+  const atOnce = await logo('1111'); await open();
+  check('a logo you choose shows at once, is kept, and leaves the colors alone', atOnce === 'Mastercard' && await logo('1111') === 'Mastercard' && JSON.stringify(await colour('1111')) === JSON.stringify(first), [atOnce, await logo('1111')]);
   const id = await face('1111').getAttribute('data-card');
+  check('only a known network is taken', (await post('/api/card-network', { account: id, network: '<b>' })).status === 400 && (await post('/api/card-network', { account: '__proto__', network: 'visa' })).status === 400);
+  const guessed = await p.evaluate(() => [['chase', 'Sapphire Preferred'], ['chase', 'IHG One Rewards'], ['chase', 'Prime Visa'], ['chase', 'Some Card'], ['capitalone', 'Savings Card'], ['capitalone', 'Example Visa'], ['barclays', 'JetBlue Card'], ['apple', 'Apple Card'], ['amex', 'Hilton Honors Card'], ['paypal', 'PayPal Cashback Mastercard'], ['target', 'Target Circle Card']].map(([bank, name]) => networkOf({ bank, name }) ?? '-').join());
+  check('the network is taken from the name only where the name settles it', guessed === 'visa,mastercard,visa,-,-,visa,mastercard,mastercard,amex,mastercard,-', guessed);
   check('only three real colors, for a real card, are taken', (await post('/api/card-colors', { account: id, colors: ['red;}', '#fff', '#000000'] })).status === 400 && (await post('/api/card-colors', { account: '__proto__', colors: null })).status === 400);
   // The sets for the real banks, on made-up cards: every set must read well and no two of one bank look alike.
   const seen = await p.evaluate(() => { const c = (bank, name, i) => ({ id: `${bank}:${i}`, bank, name, type: 'credit', mask: `000${i}`, balance: -100 * i, credit_limit: 5000, last_txn: { date: '2026-12-10', description: 'SOME SHOP 123', amount: -12.5 } });
-    window.drawCards([...[1, 2, 3, 4, 5, 6].map((i) => c('chase', `Chase Card With A Long Name ${i}`, i)), c('capitalone', 'One', 1), c('capitalone', 'Two', 2), c('barclays', 'JetBlue Card', 1), c('citi', 'Citi Card', 1)]);
+    window.drawCards([...[1, 2, 3, 4, 5, 6].map((i) => c('chase', `Chase Card With A Long Name ${i}`, i)), c('capitalone', 'One', 1), c('capitalone', 'Two', 2), c('barclays', 'JetBlue Card', 1), c('citi', 'Citi Card', 1), c('amex', 'Amex Card', 1), c('apple', 'Apple Card', 1)], {}, { 'chase:1': 'visa', 'chase:2': 'visa', 'chase:4': 'mastercard', 'capitalone:1': 'discover', 'capitalone:2': 'mastercard' });
     return [...document.querySelectorAll('#cards .cc')].map((e) => [e.dataset.card, e.style.getPropertyValue('--base'), e.style.getPropertyValue('--ink')]); });
   const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
   const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };

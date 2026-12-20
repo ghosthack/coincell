@@ -73,6 +73,7 @@ const server = http.createServer(async (req, res) => {
           demo: DEMO,
           history: getHistoryNote(),
           cardColors: getSettings().cardColors ?? {},
+          cardNetworks: getSettings().cardNetworks ?? {},
         });
       }
       case 'GET /api/networth': return json(res, 200, getNetWorth());
@@ -142,6 +143,14 @@ const server = http.createServer(async (req, res) => {
       if (colors && !(Array.isArray(colors) && colors.length === 3 && colors.every((c) => /^#[0-9a-f]{6}$/i.test(c)))) return json(res, 400, { error: 'Three colors are needed, like #1858b8' });
       const { [account]: before, ...others } = getSettings().cardColors ?? {};
       saveSettings({ cardColors: colors ? { ...others, [account]: colors } : others });
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/card-network') {   // whose mark a card carries, when its name does not tell; nothing goes back to what the name says
+      const { account, network } = await readBody(req);
+      if (!getAccounts().some((a) => a.id === account && a.type === 'credit')) return json(res, 400, { error: 'Unknown card' });
+      if (network && !['visa', 'mastercard', 'amex', 'discover', 'none'].includes(network)) return json(res, 400, { error: 'Unknown card network' });
+      const { [account]: before, ...others } = getSettings().cardNetworks ?? {};
+      saveSettings({ cardNetworks: network ? { ...others, [account]: network } : others });
       return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/settings') {

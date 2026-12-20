@@ -28,40 +28,67 @@ function paintCard(node, [base, band, corner]) {
   node.style.setProperty('--base', base); node.style.setProperty('--band', band); node.style.setProperty('--corner', corner); node.style.setProperty('--ink', inkOn(base));
 }
 
-function cardFace(a) {
+// The network's mark. Banks do not send it, so it comes from the card's name, and only where the name
+// settles it: some products exist on two networks. For the rest you choose it yourself.
+const NETWORKS = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express', discover: 'Discover' };
+function networkOf(a) {
+  const named = [['visa', /\bvisa\b/i], ['mastercard', /\bmaster ?card\b/i], ['amex', /american express|\bamex\b/i], ['discover', /\bdiscover\b/i]].find(([, re]) => re.test(a.name));
+  if (named) return named[0];
+  if (a.bank === 'amex') return 'amex';
+  if (a.bank === 'apple' || (a.bank === 'barclays' && /jetblue/i.test(a.name)) || (a.bank === 'citi' && /custom cash|double cash|strata/i.test(a.name)) || (a.bank === 'chase' && /\bihg\b|freedom flex/i.test(a.name))) return 'mastercard';
+  if (a.bank === 'chase' && /sapphire|freedom (unlimited|rise)|united|southwest|marriott|hyatt|prime|amazon|slate/i.test(a.name)) return 'visa';
+  return null;
+}
+function networkMark(network) {
+  if (!NETWORKS[network]) return null;
+  const word = (text, attrs) => { const t = s('text', { 'text-anchor': 'middle', 'font-family': 'Arial, Helvetica, sans-serif', ...attrs }); t.textContent = text; return t; };
+  const drawing = {
+    visa: () => [word('VISA', { x: 20.5, y: 18.4, 'font-size': 15, 'font-weight': 900, 'font-style': 'italic', fill: '#1a1f71', textLength: 32, lengthAdjust: 'spacingAndGlyphs' })],
+    mastercard: () => [s('circle', { cx: 16, cy: 13.5, r: 8.5, fill: '#eb001b' }), s('circle', { cx: 26, cy: 13.5, r: 8.5, fill: '#f79e1b' }), s('path', { d: 'M21 6.63a8.5 8.5 0 0 1 0 13.74a8.5 8.5 0 0 1 0-13.74z', fill: '#ff5f00' })],
+    amex: () => [s('rect', { width: 42, height: 27, rx: 5, fill: '#016fd0' }), word('AMEX', { x: 21, y: 17.6, 'font-size': 11.5, 'font-weight': 900, fill: '#ffffff', textLength: 32, lengthAdjust: 'spacingAndGlyphs' })],
+    discover: () => [word('DISCOVER', { x: 21, y: 13, 'font-size': 7, 'font-weight': 800, fill: '#231f20', textLength: 35, lengthAdjust: 'spacingAndGlyphs' }), s('path', { d: 'M8 23h26q3 0 4-5q-12 4.500-30 5z', fill: '#f47216' })],
+  };
+  return s('svg', { class: 'cc-network', viewBox: '0 0 42 27', role: 'img', 'aria-label': NETWORKS[network] }, ...drawing[network]());
+}
+
+function cardFace(a, network) {
   const t = a.last_txn, name = a.mask ? (a.name.trim().endsWith(a.mask) ? a.name.trim().slice(0, -a.mask.length).replace(/[\s.•*-]+$/, '') : a.name) || a.name : a.name;   // some names already end in the number
   const used = a.credit_limit ? `${((Math.max(-a.balance, 0) / a.credit_limit) * 100).toFixed(1)}% of limit` : null;
   return [
     el('div', { class: 'cc-name' }, name), el('div', { class: 'cc-number' }, a.mask ? `•••• ${a.mask}` : ''),
-    el('div', { class: 'cc-balance' }, showAmounts ? money(a.balance ? -a.balance : 0) : used ?? HIDDEN),
+    el('div', { class: 'cc-middle' }, el('div', { class: 'cc-balance' }, showAmounts ? money(a.balance ? -a.balance : 0) : used ?? HIDDEN), networkMark(network)),
     el('div', { class: 'cc-last' }, ...(t ? [el('span', { class: 'cc-desc', title: hush(t.description) }, hush(t.description)), el('span', { class: 'cc-amount' }, signed(t.amount))] : [el('span', { class: 'cc-desc' }, 'No transactions read')])),
   ];
 }
 
-window.drawCards = (accounts, chosen = {}) => {
+window.drawCards = (accounts, chosen = {}, networks = {}) => {
   const cards = accounts.filter((a) => a.type === 'credit');
   $('cards-section').hidden = !cards.length;
-  $('cards').replaceChildren(...cards.map((a) => {
+  const draw = () => $('cards').replaceChildren(...cards.map((a) => {
     const colours = () => chosen[a.id] ?? originalColours(a, cards);
-    const change = el('button', { class: 'cc-colours', 'aria-label': `Change the colors of ${a.name}`, title: 'Change colors' },
+    const change = el('button', { class: 'cc-colours', 'aria-label': `Edit the look of ${a.name}`, title: 'Edit card' },
       s('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, s('path', { d: 'M10.8 2.6l2.6 2.6L5.6 13H3v-2.6z' })));
-    const node = el('article', { class: 'cc', 'data-card': a.id }, ...cardFace(a), change);
+    const node = el('article', { class: 'cc', 'data-card': a.id }, ...cardFace(a, networks[a.id] ?? networkOf(a)), change);
     paintCard(node, colours());
-    change.addEventListener('click', () => pickColours(a, colours(), originalColours(a, cards), (picked) => { if (picked) chosen[a.id] = picked; else delete chosen[a.id]; paintCard(node, colours()); }));
+    change.addEventListener('click', () => pickColours(a, colours(), originalColours(a, cards), networks[a.id] ?? '', (picked, network) => { if (picked) chosen[a.id] = picked; else delete chosen[a.id]; if (network) networks[a.id] = network; else delete networks[a.id]; draw(); }));
     return node;
   }));
+  draw();
 };
 
-function pickColours(a, now, original, done) {
-  const box = $('cards-dialog'), preview = el('article', { class: 'cc' }, ...cardFace(a)), bad = el('p', { class: 'bad', hidden: '' });
+function pickColours(a, now, original, network, done) {
+  const box = $('cards-dialog'), preview = el('article', { class: 'cc' }), bad = el('p', { class: 'bad', hidden: '' });
   const inputs = ['Card', 'Band', 'Corner'].map((label, i) => el('input', { type: 'color', value: now[i], 'aria-label': label }));
-  const picked = () => inputs.map((i) => i.value), show = () => paintCard(preview, picked());
-  const save = async (colours) => { try { await post('/api/card-colors', { account: a.id, colors: colours }); done(colours); box.close(); } catch (e) { bad.textContent = e.message; bad.hidden = false; } };
+  const auto = networkOf(a), mark = el('select', { id: 'cc-network-choice' }, ...[['', auto ? `Automatic (${NETWORKS[auto]})` : 'Not known'], ...Object.entries(NETWORKS), ['none', 'No logo']].map(([value, label]) => el('option', { value }, label)));
+  mark.value = network;
+  const picked = () => inputs.map((i) => i.value), show = () => { preview.replaceChildren(...cardFace(a, mark.value || auto)); paintCard(preview, picked()); };
+  const same = (x, y) => x.every((c, i) => c.toLowerCase() === y[i].toLowerCase());   // colours left as they came are not kept as a choice
+  const save = async (colours, choice) => { try { await post('/api/card-colors', { account: a.id, colors: colours }); await post('/api/card-network', { account: a.id, network: choice }); done(colours, choice); box.close(); } catch (e) { bad.textContent = e.message; bad.hidden = false; } };
   const button = (text, cls, act) => { const b = el('button', { type: 'button', class: cls }, text); b.addEventListener('click', act); return b; };
-  for (const i of inputs) i.addEventListener('input', show);
+  for (const i of [...inputs, mark]) i.addEventListener('input', show);
   show();
-  box.replaceChildren(el('h2', {}, 'Card colors'), preview,
-    el('div', { class: 'cc-pickers' }, ...inputs.map((i) => el('label', {}, i.getAttribute('aria-label'), i))), bad,
-    el('div', { class: 'dialog-actions' }, button('Original', null, () => save(null)), el('span'), button('Cancel', null, () => box.close()), button('Save', 'primary', () => save(picked()))));
+  box.replaceChildren(el('h2', {}, 'Edit card'), preview,
+    el('div', { class: 'cc-pickers' }, ...inputs.map((i) => el('label', {}, i.getAttribute('aria-label'), i))), el('label', { for: 'cc-network-choice' }, 'Logo'), mark, bad,
+    el('div', { class: 'dialog-actions' }, button('Original', null, () => save(null, '')), el('span'), button('Cancel', null, () => box.close()), button('Save', 'primary', () => save(same(picked(), original) ? null : picked(), mark.value))));
   box.showModal();
 }
