@@ -745,6 +745,8 @@ createSite({ port: 4713, name: 'Marlow Pay', color: '#1f3f7a', handler: (c) => {
 // ---------- 4714 Tidepool Exchange (an API with signed questions) ----------
 // Keys are made anew at every start: /key.json can only view; ?can=trade and ?can=transfer can do more, and must be refused.
 const tidepool = Object.fromEntries(['view', 'trade', 'transfer'].map((can) => { const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }); return [`organizations/demo/apiKeys/${can}`, { can, publicKey, pem: privateKey.export({ type: 'sec1', format: 'pem' }) }]; }));
+// Two of the other kind: /key.json?can=ed is taken, ?can=ed-refused is not.
+for (const can of ['ed', 'ed-refused']) { const { privateKey, publicKey } = generateKeyPairSync('ed25519'), k = privateKey.export({ format: 'jwk' }); tidepool[`organizations/demo/apiKeys/${can}`] = { can, publicKey, pem: Buffer.concat([Buffer.from(k.d, 'base64url'), Buffer.from(k.x, 'base64url')]).toString('base64') }; }
 const usedPasses = new Set();
 createSite({ port: 4714, name: 'Tidepool Exchange', color: '#0b5fa5', handler: (c) => {
   if (c.path === '/key.json') { const name = `organizations/demo/apiKeys/${c.url.searchParams.get('can') ?? 'view'}`; return tidepool[name] ? c.json({ name, privateKey: tidepool[name].pem }) : c.json({}, 404); }
@@ -754,7 +756,8 @@ createSite({ port: 4714, name: 'Tidepool Exchange', color: '#0b5fa5', handler: (
   try {
     const [head, body, seal] = c.header('authorization').replace(/^Bearer /, '').split('.'), h = JSON.parse(Buffer.from(head, 'base64url')), now = Date.now() / 1000;
     key = tidepool[h.kid]; claims = JSON.parse(Buffer.from(body, 'base64url'));
-    const good = h.alg === 'ES256' && h.nonce && !usedPasses.has(h.nonce) && verify('sha256', Buffer.from(`${head}.${body}`), { key: key.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(seal, 'base64url'))
+    const ed = key.can.startsWith('ed'), said = Buffer.from(`${head}.${body}`), mark = Buffer.from(seal, 'base64url');
+    const good = key.can !== 'ed-refused' && h.alg === (ed ? 'EdDSA' : 'ES256') && h.nonce && !usedPasses.has(h.nonce) && (ed ? verify(null, said, key.publicKey, mark) : verify('sha256', said, { key: key.publicKey, dsaEncoding: 'ieee-p1363' }, mark))
       && claims.iss === 'cdp' && claims.sub === h.kid && claims.nbf <= now + 1 && claims.exp > now && claims.exp - claims.nbf <= 120 && claims.uri === `${c.method} localhost:4714${c.path}`;
     usedPasses.add(h.nonce);
     if (!good) throw 0;

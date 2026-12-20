@@ -2,7 +2,6 @@
 // saved through the form and read with; one that could do more is turned away. Run with:
 // npm run demo:test-coinbase   (the demo must not already be running). A path saves a picture there.
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,8 +19,10 @@ try {
   await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start; is it already running?'))); });
   check('without a key, it says so', /No key saved/.test((await refresh()).progress.message));
   for (const [can, word] of [['trade', /may trade/], ['transfer', /may move money/]]) { const r = await post('/api/logins', { site: 'tidepool', keyFile: await key(can) }); check(`a key that can ${can} is turned away, and not kept`, r.status === 400 && word.test(r.error) && !(await mine()).loginSavedAt, r); }
-  const ed = JSON.stringify({ name: 'organizations/demo/apiKeys/view', privateKey: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) });
-  check('a key of the wrong kind says which to make', /ECDSA/.test((await post('/api/logins', { site: 'tidepool', keyFile: ed })).error));
+  check('a key of the other kind works, where the exchange takes it', (await post('/api/logins', { site: 'tidepool', keyFile: await key('ed') })).ok === true && (await refresh()).progress.state === 'done');
+  await post('/api/logins', { site: 'tidepool', remove: true });
+  const no = await post('/api/logins', { site: 'tidepool', keyFile: await key('ed-refused') });
+  check('and where it does not, it says which to make', no.status === 400 && /ECDSA/.test(no.error) && !(await mine()).loginSavedAt, no);
   check('something that is not a key file is refused', (await post('/api/logins', { site: 'tidepool', keyFile: 'hello' })).status === 400);
 
   const keyPath = path.join(tmp, 'key.json'), secret = JSON.parse(await key()); fs.writeFileSync(keyPath, JSON.stringify(secret));
@@ -43,7 +44,7 @@ try {
   check('a key pasted in two parts is saved', Boolean((await mine()).loginSavedAt), await mine());
   check('and does not stay in the page', await p.locator('#key-secret').inputValue() === '' && await p.locator('#key-name').inputValue() === '');
   check('a secret that lost its line breaks still works', (await post('/api/logins', { site: 'tidepool', keyFile: JSON.stringify({ name: secret.name, privateKey: secret.privateKey.replace(/\n/g, ' ') }) })).ok === true);
-  check('a secret of the other kind says what to do', /ECDSA/.test((await post('/api/logins', { site: 'tidepool', keyFile: JSON.stringify({ name: '12345678-1234-1234-1234-123456789abc', privateKey: 'q83vEjRWeJCrze8SNFZ4kA==' }) })).error));
+  check('a secret that is neither says what one looks like', /BEGIN EC PRIVATE KEY/.test((await post('/api/logins', { site: 'tidepool', keyFile: JSON.stringify({ name: '12345678-1234-1234-1234-123456789abc', privateKey: 'q83vEjRWeJCrze8SNFZ4kA==' }) })).error));
   const m = await refresh(); check('and read with', m.progress.state === 'done', m.progress);
   const a = (await get('/api/overview')).accounts.filter((x) => x.bank === 'tidepool'), h = (await get('/api/holdings')).filter((x) => /tidepool|coinbase/i.test(`${x.account_id} ${x.account_name}`)), eth = h.find((x) => x.symbol === 'ETH');
   check('one account, worth its total; a deleted portfolio is left out', a.length === 1 && a[0].balance === 1550.5 && a[0].type === 'investment', a);
