@@ -1,8 +1,8 @@
 'use strict';
-// The credit cards, drawn as cards. The first colour is the card itself and everything is written on
+// The credit cards, as a table (what you get first) or drawn as cards. On a drawn card, the first colour is the card itself and everything is written on
 // it, in black or white, whichever reads better; the other two are the bands across its corner, where
-// nothing is written. So any three colours you pick stay readable. In the "Border" look (the one you get
-// first) the first colour runs into the third along a border, the second is not used, and the writing is the page's own.
+// nothing is written. So any three colours you pick stay readable. In the "Border" look the
+// first colour runs into the third along a border, the second is not used, and the writing is the page's own.
 const CARD_COLOURS = [   // [which cards, the sets of colours they share out]
   [(a) => /jetblue/i.test(a.name), [['#0a3a8c', '#4caf50', '#ffffff']]],
   [(a) => a.bank === 'chase', [['#0b2f6b', '#c5ccd6', '#ffffff'], ['#c9d0d9', '#1858b8', '#ffffff'], ['#1f66cc', '#ffffff', '#b9c2ce'], ['#f7f9fc', '#1858b8', '#b9c2ce'], ['#43597a', '#c5ccd6', '#ffffff'], ['#a9cbf2', '#0b2f6b', '#ffffff']]],
@@ -52,28 +52,47 @@ function networkMark(network) {
   return s('svg', { class: 'cc-network', viewBox: '0 0 42 27', role: 'img', 'aria-label': NETWORKS[network] }, ...drawing[network]());
 }
 
-function cardFace(a, network) {
-  const t = a.last_txn, name = a.mask ? (a.name.trim().endsWith(a.mask) ? a.name.trim().slice(0, -a.mask.length).replace(/[\s.•*-]+$/, '') : a.name) || a.name : a.name;   // some names already end in the number
+function cardParts(a) {
+  const name = a.mask ? (a.name.trim().endsWith(a.mask) ? a.name.trim().slice(0, -a.mask.length).replace(/[\s.•*-]+$/, '') : a.name) || a.name : a.name;   // some names already end in the number
   const used = a.credit_limit ? `${((Math.max(-a.balance, 0) / a.credit_limit) * 100).toFixed(1)}% of limit` : null;
+  return { name, number: a.mask ? `•••• ${a.mask}` : '', balance: showAmounts ? money(a.balance ? -a.balance : 0) : used ?? HIDDEN };
+}
+function cardFace(a, network) {
+  const t = a.last_txn, { name, number, balance } = cardParts(a);
   return [
-    el('div', { class: 'cc-name' }, name), el('div', { class: 'cc-number' }, a.mask ? `•••• ${a.mask}` : ''),
-    el('div', { class: 'cc-middle' }, el('div', { class: 'cc-balance' }, showAmounts ? money(a.balance ? -a.balance : 0) : used ?? HIDDEN), networkMark(network)),
+    el('div', { class: 'cc-name' }, name), el('div', { class: 'cc-number' }, number),
+    el('div', { class: 'cc-middle' }, el('div', { class: 'cc-balance' }, balance), networkMark(network)),
     el('div', { class: 'cc-last' }, ...(t ? [el('span', { class: 'cc-desc', title: hush(t.description) }, hush(t.description)), el('span', { class: 'cc-amount' }, signed(t.amount))] : [el('span', { class: 'cc-desc' }, 'No transactions read')])),
   ];
+}
+
+function cardRow(a, network, change) {
+  const t = a.last_txn, { name, number, balance } = cardParts(a);
+  return el('tr', { 'data-card': a.id }, el('td', {}, networkMark(network)), el('td', {}, name, ' ', el('span', { class: 'muted' }, number)), el('td', { class: 'num' }, balance),
+    t ? el('td', { class: 'cc-desc', title: hush(t.description) }, hush(t.description)) : el('td', { class: 'muted' }, 'No transactions read'), el('td', { class: 'num' }, t ? signed(t.amount) : ''), el('td', {}, change));
 }
 
 window.drawCards = (accounts, chosen = {}, networks = {}) => {
   const cards = accounts.filter((a) => a.type === 'credit');
   $('cards-section').hidden = !cards.length;
-  const draw = () => $('cards').replaceChildren(...cards.map((a) => {
+  const networkFor = (a) => networks[a.id] ?? networkOf(a);
+  const pencil = (a) => {
     const colours = () => chosen[a.id] ?? originalColours(a, cards);
     const change = el('button', { class: 'cc-colours', 'aria-label': `Edit the look of ${a.name}`, title: 'Edit card' },
       s('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, s('path', { d: 'M10.8 2.6l2.6 2.6L5.6 13H3v-2.6z' })));
-    const node = el('article', { class: 'cc', 'data-card': a.id }, ...cardFace(a, networks[a.id] ?? networkOf(a)), change);
-    paintCard(node, colours());
     change.addEventListener('click', () => pickColours(a, colours(), originalColours(a, cards), networks[a.id] ?? '', (picked, network) => { if (picked) chosen[a.id] = picked; else delete chosen[a.id]; if (network) networks[a.id] = network; else delete networks[a.id]; draw(); }));
-    return node;
-  }));
+    return change;
+  };
+  const draw = () => {
+    $('cards').replaceChildren(...cards.map((a) => {
+      const node = el('article', { class: 'cc', 'data-card': a.id }, ...cardFace(a, networkFor(a)), pencil(a));
+      paintCard(node, chosen[a.id] ?? originalColours(a, cards));
+      return node;
+    }));
+    $('cards-table').replaceChildren(el('table', {},
+      el('thead', {}, el('tr', {}, el('th'), el('th', {}, 'Card'), el('th', { class: 'num' }, 'Balance'), el('th', {}, 'Latest transaction'), el('th', { class: 'num' }, 'Amount'), el('th'))),
+      el('tbody', {}, ...cards.map((a) => cardRow(a, networkFor(a), pencil(a))))));
+  };
   draw();
 };
 

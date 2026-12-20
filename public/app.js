@@ -425,8 +425,8 @@ const setMode = (mode) => { nwMode = mode; localStorage.setItem('nwMode', mode);
 $('nw-mode').addEventListener('click', (e) => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); });
 for (const b of $('nw-mode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === nwMode));
 const setCardLook = (look) => { document.documentElement.dataset.cards = look; for (const b of $('cards-look').children) b.setAttribute('aria-pressed', String(b.dataset.look === look)); };
-$('cards-look').addEventListener('click', (e) => { const { look } = e.target.dataset; if (look) { localStorage.setItem('cardLook', look); setCardLook(look); } });
-setCardLook(localStorage.getItem('cardLook') === 'full' ? 'full' : 'border');
+$('cards-look').addEventListener('click', (e) => { const { look } = e.target.dataset; if (look) { localStorage.setItem('cardView', look); setCardLook(look); } });
+setCardLook(['border', 'full'].find((look) => look === localStorage.getItem('cardView')) ?? 'table');
 new ResizeObserver(() => drawChart()).observe($('chart'));
 
 load().then(watch).catch((e) => { $('status').textContent = e.message; });
