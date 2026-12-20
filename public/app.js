@@ -325,11 +325,11 @@ function showStanding(st) {
   table($('logins'), [
     // Two columns, so it fits a phone: the name with its details underneath, and the button.
     { label: 'Institution', get: (r) => [r.name, el('div', { class: 'muted' }, r.isDefault ? st.codesInbox || 'First Gmail in Chrome'
-      : [r.loginSavedAt ? `Login saved ${ago(r.loginSavedAt)}` : 'No login', r.makesCodes && 'authenticator', r.inbox && `codes to ${r.inbox}`].filter(Boolean).join(' · ')),
+      : [r.loginSavedAt ? `${r.usesKey ? 'Key' : 'Login'} saved ${ago(r.loginSavedAt)}` : r.usesKey ? 'No key' : 'No login', r.makesCodes && 'authenticator', r.inbox && `codes to ${r.inbox}`].filter(Boolean).join(' · ')),
       // A site waiting for a sign-in code asks for it here, where its login lives.
       r.progress?.state === 'needs-code' ? el('form', { class: 'code-form', 'data-code': r.id }, el('input', { class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'code', 'aria-label': `Sign-in code for ${r.name}`, title: r.progress.message, maxlength: 10 }), el('button', { class: 'small' }, 'Enter')) : null] },
-    { label: '', num: true, get: (r) => el('button', { class: 'small', 'data-login': r.id }, r.isDefault || r.loginSavedAt ? 'Change' : 'Save a login…') },
-  ], st.institutions.some((i) => i.canSignIn) ? [{ id: DEFAULT, name: 'Default inbox', isDefault: true }, ...st.institutions.filter((i) => i.canSignIn)] : [], st.extension ? 'The extension cannot sign in to any of your institutions yet.' : 'Open Chrome with the coincell extension loaded to set this up.');
+    { label: '', num: true, get: (r) => el('button', { class: 'small', 'data-login': r.id }, r.isDefault || r.loginSavedAt ? 'Change' : r.usesKey ? 'Add a key…' : 'Save a login…') },
+  ], [...(st.institutions.some((i) => i.canSignIn) ? [{ id: DEFAULT, name: 'Default inbox', isDefault: true }] : []), ...st.institutions.filter((i) => i.canSignIn || i.usesKey)], st.extension ? 'The extension cannot sign in to any of your institutions yet.' : 'Open Chrome with the coincell extension loaded to set this up.');
   const busy = st.institutions.filter((i) => ['queued', 'working'].includes(i.progress?.state)).length;
   const login = st.institutions.filter((i) => i.progress?.state === 'needs-login').map((i) => i.name);
   const code = st.institutions.filter((i) => i.progress?.state === 'needs-code').map((i) => i.name);
@@ -375,7 +375,9 @@ const DEFAULT = '_default';   // the row for the default inbox, which has no log
 function askLogin(id) {
   hideAll();
   loginFor = id;
-  $('login-fields').hidden = id === DEFAULT;
+  const byKey = Boolean(latest.institutions.find((i) => i.id === id)?.usesKey);
+  $('login-fields').hidden = id === DEFAULT || byKey; $('key-fields').hidden = !byKey; $('login-key').value = '';
+  $('login-inbox').hidden = $('login-inbox-label').hidden = byKey; $('login-remove').textContent = byKey ? 'Remove saved key' : 'Remove saved login';
   $('login-error').hidden = true;
   if (id === DEFAULT) {
     $('login-title').textContent = 'Default inbox for sign-in codes';
@@ -387,8 +389,8 @@ function askLogin(id) {
   }
   $('login-inbox-label').textContent = 'Gmail inbox its codes arrive in (optional)';
   const inst = latest.institutions.find((i) => i.id === id);
-  $('login-title').textContent = `Login for ${inst.name}`;
-  $('login-note').textContent = `Kept in ${latest.loginStore}${inst.loginSavedAt ? `. One was saved ${ago(inst.loginSavedAt)}; saving replaces it.` : '.'}`;
+  $('login-title').textContent = `${byKey ? 'Key' : 'Login'} for ${inst.name}`;
+  $('login-note').textContent = `Kept in ${latest.loginStore}${inst.loginSavedAt ? `. One was saved ${ago(inst.loginSavedAt)}; saving replaces it.` : '.'}${byKey ? ' It must be a key that can only view: one that could trade or move money is turned away.' : ''}`;
   $('login-user').value = ''; $('login-pass').value = ''; $('login-totp').value = ''; $('login-totp').placeholder = inst.makesCodes ? 'unchanged' : ''; $('login-inbox').value = inst.inbox ?? ''; $('login-error').hidden = true;
   $('login-inbox').placeholder = latest.codesInbox || 'the default inbox';
   for (const id of ['login-user', 'login-pass']) $(id).placeholder = inst.loginSavedAt ? 'unchanged' : '';
@@ -408,7 +410,9 @@ async function sendLogin(body) {
   try { if (loginFor === DEFAULT) await post('/api/settings', { codesInbox: body.inbox }); else await post('/api/logins', { site: loginFor, ...body }); $('login-pass').value = ''; $('login-totp').value = ''; $('login-dialog').close(); showStanding(await api('/api/status')); }
   catch (e) { $('login-error').textContent = e.message; $('login-error').hidden = false; }
 }
-$('login-form').addEventListener('submit', (e) => { e.preventDefault(); sendLogin({ username: $('login-user').value.trim(), password: $('login-pass').value, totp: $('login-totp').value.trim() || undefined, inbox: $('login-inbox').value.trim() }); });
+$('login-form').addEventListener('submit', async (e) => { e.preventDefault();
+  if (!$('key-fields').hidden) { const file = $('login-key').files[0]; if (!file) { $('login-error').textContent = 'Choose the key file first'; $('login-error').hidden = false; return; } return sendLogin({ keyFile: await file.text() }); }
+  sendLogin({ username: $('login-user').value.trim(), password: $('login-pass').value, totp: $('login-totp').value.trim() || undefined, inbox: $('login-inbox').value.trim() }); });
 $('login-remove').addEventListener('click', () => sendLogin({ remove: true }));
 $('login-cancel').addEventListener('click', () => { $('login-pass').value = ''; $('login-totp').value = ''; $('login-dialog').close(); });
 $('range').addEventListener('click', (e) => { if (e.target.dataset.days != null) setRange(Number(e.target.dataset.days)); });

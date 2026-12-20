@@ -114,7 +114,7 @@ const server = http.createServer(async (req, res) => {
     // This is the only route that returns a password.
     if (route === 'GET /ext/login') {
       const site = url.searchParams.get('site');
-      if (!BANKS.some((b) => b.id === site)) return json(res, 400, { error: 'Unknown institution' });
+      if (!BANKS.some((b) => b.id === site && !b.usesKey)) return json(res, 400, { error: 'Unknown institution' });   // a key never leaves this program
       const login = getLogin(site);
       // The setup key for authenticator codes stays here; the extension is only told that there is one.
       return json(res, 200, login ? { username: login.username, password: login.password, savedAt: login.savedAt, makesCodes: Boolean(login.totp), inbox: codesInbox(site) } : { saved: false });
@@ -129,8 +129,14 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/logins') {
-      const { site, username, password, inbox, remove, totp: setupKey } = await readBody(req);
+      const { site, username, password, inbox, remove, totp: setupKey, keyFile } = await readBody(req);
       if (!BANKS.some((b) => b.id === site)) return json(res, 400, { error: 'Unknown institution' });
+      const keyed = BANKS.find((b) => b.id === site && b.usesKey);
+      if (keyed) {   // a key file: kept only once the institution says it can look and nothing more
+        if (remove) removeLogin(site);
+        else { let login; try { login = await keyed.readKey(keyFile); } catch (e) { return json(res, 400, { error: e.message }); } saveLogin(site, login.username, login.password); }
+        return json(res, 200, { ok: true });
+      }
       if (inbox && !/^[^@\s]+@[^@\s]+$/.test(inbox)) return json(res, 400, { error: 'That inbox does not look like an email address' });
       // The inbox can be changed by itself, without typing the password again.
       if (remove) removeLogin(site); else if (username || password || setupKey || !getLogin(site)) saveLogin(site, username, password, setupKey || undefined);
@@ -162,7 +168,7 @@ const server = http.createServer(async (req, res) => {
     if (route === 'GET /api/status') {
       const { asOf, last } = getImports(), ext = extension();
       return json(res, 200, { extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
-        institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), loginSavedAt: ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
+        institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), usesKey: Boolean(b.usesKey), loginSavedAt: b.usesKey || ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
           readBy: ext.sites.includes(b.id) || b.viaExtension ? 'extension' : b.needsBrowser ? 'browser' : 'file' })) });
     }
     if (route === 'POST /api/retry') {   // let a saved login be tried again after it was refused or tried too often
@@ -181,7 +187,7 @@ const server = http.createServer(async (req, res) => {
       // Each institution goes the way it can: through the extension in your own Chrome where the
       // extension knows the site, otherwise read directly from here.
       const { bank } = await readBody(req);
-      const wanted = bank === 'all' || !bank ? BANKS : BANKS.filter((b) => b.id === bank);
+      const wanted = bank === 'all' || !bank ? BANKS.filter((b) => !(b.usesKey && !loginSavedAt(b.id))) : BANKS.filter((b) => b.id === bank);
       if (!wanted.length) return json(res, 400, { error: 'Unknown institution' });
       const ext = extension(), run = nextRun(), viaExtension = [], direct = [];
       for (const b of wanted) {

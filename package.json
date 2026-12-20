@@ -17,6 +17,7 @@
     "demo:test-apple": "node scripts/test-apple.js",
     "demo:test-target": "node scripts/test-target.js",
     "demo:test-paypal": "node scripts/test-paypal.js",
+    "demo:test-coinbase": "node scripts/test-coinbase.js",
     "demo:test-cards": "node scripts/test-cards.js",
     "demo:test-bridge": "node scripts/test-bridge.js",
     "demo:test-signin": "node scripts/test-signin.js",

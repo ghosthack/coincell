@@ -24,9 +24,10 @@
 //   4712 Willow Store Card  the sign-in page is drawn by a script; the home page asks for everything by itself, the activity last
 //   4713 Marlow Pay        a wallet with a card: username and password on two faces of one sign-in page; one address answers
 //                          every question about the card; the newest statement is drawn into its page, and the others are asked for when chosen from the list
+//   4714 Tidepool Exchange  no sign-in at all: an API that wants every question signed with a key, as Coinbase's does
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { buildWorld } from './world.js';
 import { totp } from '../src/totp.js';
 
@@ -737,6 +738,33 @@ createSite({ port: 4713, name: 'Marlow Pay', color: '#1f3f7a', handler: (c) => {
         ask('StatementDetails', { creditAccountId: 'DEMO-1', statementId: d }, { 'x-api-version': '2' }).then((r) => { document.getElementById('s').textContent = r.data.revolvingCreditStatement.id; }); });
       ready(); }, 500);</script>`);
   return false;
+} });
+
+// ---------- 4714 Tidepool Exchange (an API with signed questions) ----------
+// Keys are made anew at every start: /key.json can only view; ?can=trade and ?can=transfer can do more, and must be refused.
+const tidepool = Object.fromEntries(['view', 'trade', 'transfer'].map((can) => { const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }); return [`organizations/demo/apiKeys/${can}`, { can, publicKey, pem: privateKey.export({ type: 'sec1', format: 'pem' }) }]; }));
+const usedPasses = new Set();
+createSite({ port: 4714, name: 'Tidepool Exchange', color: '#0b5fa5', handler: (c) => {
+  if (c.path === '/key.json') { const name = `organizations/demo/apiKeys/${c.url.searchParams.get('can') ?? 'view'}`; return tidepool[name] ? c.json({ name, privateKey: tidepool[name].pem }) : c.json({}, 404); }
+  if (c.path === '/') return c.html('<div class="box"><h2>Tidepool Exchange</h2><p>There is nothing to sign in to. <a href="/key.json" download="tidepool-key.json">Download the demo key</a> and add it under Settings.</p></div>');
+  if (!c.path.startsWith('/api/v3/brokerage/')) return false;
+  let key, claims;
+  try {
+    const [head, body, seal] = c.header('authorization').replace(/^Bearer /, '').split('.'), h = JSON.parse(Buffer.from(head, 'base64url')), now = Date.now() / 1000;
+    key = tidepool[h.kid]; claims = JSON.parse(Buffer.from(body, 'base64url'));
+    const good = h.alg === 'ES256' && h.nonce && !usedPasses.has(h.nonce) && verify('sha256', Buffer.from(`${head}.${body}`), { key: key.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(seal, 'base64url'))
+      && claims.iss === 'cdp' && claims.sub === h.kid && claims.nbf <= now + 1 && claims.exp > now && claims.exp - claims.nbf <= 120 && claims.uri === `${c.method} localhost:4714${c.path}`;
+    usedPasses.add(h.nonce);
+    if (!good) throw 0;
+  } catch { return c.json({ error: 'UNAUTHENTICATED' }, 401); }
+  if (c.method !== 'GET') return c.json({ error: 'FORBIDDEN' }, 403);
+  const money = (value) => ({ value: String(value), currency: 'USD' });
+  if (c.path.endsWith('/key_permissions')) return c.json({ can_view: true, can_trade: key.can === 'trade', can_transfer: key.can === 'transfer', portfolio_uuid: 'demo-1', portfolio_type: 'DEFAULT' });
+  if (c.path.endsWith('/portfolios')) return c.json({ portfolios: [{ name: 'Default', uuid: 'demo-1', type: 'DEFAULT', deleted: false }, { name: 'Old', uuid: 'demo-0', type: 'CONSUMER', deleted: true }] });
+  if (c.path.endsWith('/portfolios/demo-1')) return c.json({ breakdown: { portfolio: { uuid: 'demo-1' }, portfolio_balances: { total_balance: money('1550.50'), total_crypto_balance: money('1500.00'), total_cash_equivalent_balance: money('50.50') },
+    spot_positions: [{ asset: 'BTC', total_balance_fiat: 900, total_balance_crypto: 0.01, cost_basis: money('700'), is_cash: false, account_type: 'ACCOUNT_TYPE_CRYPTO' }, { asset: 'ETH', total_balance_fiat: 200, total_balance_crypto: 0.05, cost_basis: money('150'), is_cash: false, account_type: 'ACCOUNT_TYPE_CRYPTO' },
+      { asset: 'ETH', total_balance_fiat: 400, total_balance_crypto: 0.1, cost_basis: money('310'), is_cash: false, account_type: 'ACCOUNT_TYPE_STAKED_FUNDS' }, { asset: 'USD', total_balance_fiat: 50.5, total_balance_crypto: 50.5, cost_basis: money('0'), is_cash: true, account_type: 'ACCOUNT_TYPE_FIAT' }, { asset: 'DOGE', total_balance_fiat: 0, total_balance_crypto: 0, cost_basis: money('0'), is_cash: false }] } });
+  return c.json({ error: 'NOT_FOUND' }, 404);
 } });
 
 // ---------- 4706 Demo Mail (where the fake sites email their codes) ----------

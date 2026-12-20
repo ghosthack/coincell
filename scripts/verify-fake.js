@@ -11,7 +11,7 @@ const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085'
 let bad = 0;
 const check = (label, got, want) => { const ok = Math.abs(got - want) < 0.005; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${got} ${ok ? '' : `(expected ${want})`}`); };
 
-const accounts = getAccounts().filter((a) => a.bank !== 'manual');
+const accounts = getAccounts().filter((a) => a.bank !== 'manual' && a.bank !== 'tidepool');
 check('accounts found', accounts.length, Object.keys(truth).length);
 for (const a of accounts) {
   const t = truth[a.id];
@@ -39,7 +39,7 @@ const paidIn = w.brk.tx.filter((t) => /PAYROLL/.test(t.desc) && t.date.startsWit
 const september = [...w.chk.tx, ...w.sav.tx, ...w.pin.tx, ...w.ors.tx, ...w.jun.tx.filter((t) => /REFUND/.test(t.desc))].filter((t) => t.date.startsWith('2026-09') && t.amount > 0 && !/Transfer from/.test(t.desc)).reduce((s, t) => s + t.amount, 0);
 check('September income, with the paycheck that goes to the brokerage account', Math.round(getCashflow().find((m) => m.month === '2026-09').income * 100) / 100, Math.round((september + paidIn) * 100) / 100);
 const nw = getNetWorth();
-check('net worth today', Math.round(nw.at(-1).value * 100) / 100, Math.round((Object.values(truth).reduce((s, t) => s + (t.bal ?? t.total), 0) + getAccounts().filter((a) => a.bank === 'manual').reduce((s, a) => s + a.balance, 0)) * 100) / 100);
+check('net worth today', Math.round(nw.at(-1).value * 100) / 100, Math.round((Object.values(truth).reduce((s, t) => s + (t.bal ?? t.total), 0) + getAccounts().filter((a) => a.bank === 'manual' || a.bank === 'tidepool').reduce((s, a) => s + a.balance, 0)) * 100) / 100);
 console.log(`net worth history: ${nw.length} days from ${nw[0].date}`);
 console.table(getCashflow().map((m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v) : v]))));
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');
