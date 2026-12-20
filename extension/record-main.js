@@ -70,19 +70,24 @@
   // What the page SENT, so the same question can be asked again later: the structure is kept, and
   // every value is masked to its pattern ("2026-11-20" becomes "9999-99-99"). The names of
   // operations and the text of queries are kept, since they are part of the site, not of you.
+  // Nothing at all is kept of a password or a code, not even its length: the pattern of a secret helps to guess it.
+  const SECRET = /pass(word|code|phrase|wd)?($|[^a-z])|pwd|\bpin\b|otp|secret|credential_?value|verif\w*code|security_?code|one_?time|cvv|cvc|ssn|social_?security|answer/i;
   const maskValues = (v, key = '', depth = 0) => {
+    if (v !== null && typeof v !== 'object' && typeof v !== 'boolean' && SECRET.test(key)) return '(not kept)';
     if (v === null || typeof v === 'boolean') return v;
     if (typeof v === 'number') return Number.isInteger(v) && Math.abs(v) < 1000 ? v : 'number';   // small counts are settings
     if (typeof v === 'string') return /^(operationName|operation)$/i.test(key) ? v : /^query$/i.test(key) ? v.slice(0, 4000).replace(/[0-9]{4,}/g, '#')
       : /^(true|false|\d{1,3}|[A-Z0-9][A-Z0-9_]{1,40})$/.test(v) && !/\d{4}/.test(v) && !/symbol|position|ticker|security|cusip|name|acct|account|entity|ids?$/i.test(key) ? v : mask(v);   // CAPITAL_WORDS, LAST_90, 1Y and "9" are the site's own settings; anything under a field that can name a holding or an account is masked
     if (Array.isArray(v)) return v.length ? [maskValues(v[0], key, depth + 1), `(${v.length} items)`] : [];
-    return depth > 8 ? '{...}' : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskValues(x, k, depth + 1)]));
+    if (depth > 8) return '{...}';
+    const named = [v.key, v.name, v.type, v.credentialType].some((x) => typeof x === 'string' && SECRET.test(x));   // { name: 'password', value: ... }
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, named && /value/i.test(k) && typeof x !== 'object' ? '(not kept)' : maskValues(x, k, depth + 1)]));
   };
   const sentShape = (body) => {
     if (body == null || body === '') return undefined;
     if (typeof body !== 'string') return `(${body.constructor?.name ?? typeof body})`;
     try { return maskValues(JSON.parse(body)); } catch { /* not JSON */ }
-    if (/^[\w.%+-]+=/.test(body)) return { '(sent as a form)': Object.fromEntries([...new URLSearchParams(body)].map(([k, v]) => [k, maskValues(v)])) };
+    if (/^[\w.%+-]+=/.test(body)) return { '(sent as a form)': Object.fromEntries([...new URLSearchParams(body)].map(([k, v]) => [k, maskValues(v, k)])) };
     return `(text, ${body.length} characters)`;
   };
   const headerNames = (h) => { try { return h ? [...new Headers(h).keys()] : []; } catch { return []; } };

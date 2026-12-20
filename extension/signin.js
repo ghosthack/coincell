@@ -32,12 +32,14 @@ function onPage(step, data) {
   // named as one and taking digits), so that an ordinary username box is never mistaken for it.
   const plainlyCode = (i) => i.autocomplete === 'one-time-code' || (/one.?time|otp|verification code|security code|\bpasscode\b/i.test(words(i)) && (['number', 'tel'].includes(i.type) || i.inputMode === 'numeric'));
   const codeBox = inputs.find((i) => i.type !== 'password' && i.autocomplete === 'one-time-code') ?? plain.find((i) => /otp|verif|security.?code|one.?time|\bcode\b/i.test(words(i)));
+  // For a site known to do so (askCode), the only box on a page about a code is the box for it, whatever it is called.
+  const onlyBox = data?.askCode && !codeBox && !pass && plain.length === 1 && !/mail|user|phone|mobile/i.test(words(plain[0])) && /\bcode\b/i.test(document.body.innerText) ? plain[0] : null;
   // Some pages take the code in a row of boxes, one digit to a box.
   const digitBoxes = plain.filter((i) => i.maxLength === 1 || /\bdigit \d+ of \d+/i.test(words(i)));
   const before = pass ? plain.filter((i) => pass.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_PRECEDING) : [];
   // Some sites ask for the code and the password again on one page. That page is a code page: the
   // code goes in its box and the password in the password box. The username is never put in a code box.
-  const code = codeBox && (!pass || plainlyCode(codeBox)) ? codeBox : null;
+  const code = codeBox && (!pass || plainlyCode(codeBox)) ? codeBox : onlyBox;
   const user = code ? null : pass ? before.at(-1)
     : plain.length === 1 && /user|login|e-?mail|\bid\b/i.test(words(plain[0])) ? plain[0] : null;
   const buttons = (root) => (root === document ? Q('button, input[type=submit], [role=button]') : [...root.querySelectorAll('button, input[type=submit], [role=button]')]).filter(shown);
@@ -78,7 +80,9 @@ function onPage(step, data) {
   const innermost = (re) => everything.filter((e) => shown2(e) && re.test(e.textContent) && e.textContent.trim().length < 60).filter((e, _, all) => !all.some((o) => o !== e && e.contains(o)))[0];
   const cards = pass || code || user || push || choice ? [] : WAYS.map(([kind, re]) => ({ kind, el: innermost(re) })).filter((c) => c.el);
   const card = cards.length >= 2 ? cards.find((c) => c.kind !== 'voice') : null;
-  if (step === 'look') return { has: code ? 'code' : pass ? 'password' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : remember ? 'remember' : 'none', url: location.href,
+  // A page with nothing but a button to have the code sent (askCode sites only).
+  const sender = !data?.askCode || pass || code || user || push || choice || card ? null : buttons(document).find((b) => /^(send|text) (me )?(a |the |my )?code$/i.test(label(b)));
+  if (step === 'look') return { has: code ? 'code' : pass ? 'password' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : sender ? 'ask-code' : remember ? 'remember' : 'none', url: location.href,
     sig: choice ? options.map((o) => o.text.replace(/\d/g, '9').slice(0, 30)).join('|') : card ? cards.map((c) => c.kind).join('|') : '' };
   if (step === 'choose' && !choice && card) { tickRemember(); 
     // The card's own text is pressed, and the press travels up to whatever the card is made of, unless
@@ -215,6 +219,7 @@ function onPage(step, data) {
     }
   }
   if (step === 'push' && push) { tickRemember(); push.click(); }
+  if (step === 'ask-code' && sender) { tickRemember(); sender.click(); }
   if (step === 'remember' && remember) remember.click();
   return { done: true };
 }
@@ -292,10 +297,10 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
   // A sign-in form may sit in a frame inside the page. Every frame is looked at, but only the page
   // itself or a frame served from this site's own addresses is ever acted on.
   let frame = 0, actedFrame = 0, frameGone = false;   // actedFrame: the frame the sign-in form was in; once it is gone, the sign-in is over
-  const run = (step, data = {}) => chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frame] }, func: onPage, args: [step, data] });
+  const run = (step, data = {}) => chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frame] }, func: onPage, args: [step, { ...data, askCode: Boolean(site.askCode) }] });
   const look = async () => {
     try {
-      const every = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', {}] });
+      const every = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', { askCode: Boolean(site.askCode) }] });
       frameGone = actedFrame !== 0 && !every.some((r) => r.frameId === actedFrame);
       const seen = every.map((r) => ({ frameId: r.frameId, ...r.result })).filter((f) => f.has && f.has !== 'none' && (f.frameId === 0 || site.signIn.test(f.url ?? '') || site.loggedIn.test(f.url ?? '')));
       const pick = seen.find((f) => f.frameId === 0) ?? seen[0];
@@ -396,6 +401,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       const entered = (await run('code', { code: got.code, password: login.password }))[0]?.result;
       for (let i = 0, went = !entered?.digits; i < 6 && !went; i++) { await sleep(500); if ((await look()) !== 'code') break; went = Boolean((await run('code-send').catch(() => []))[0]?.result?.went); }
     }
+    if (has === 'ask-code') { await run('ask-code'); await say('Asked the site to text a code'); since = Date.now(); }
     if (has === 'push') {   // the site wants a tap in its phone app: ask for it, then give you three minutes
       const asks = await run('outline').then((r) => r[0]?.result?.headings?.[0]).catch(() => '');
       await run('push');
@@ -455,12 +461,12 @@ export async function describe(site) {
 /** Does this tab show a sign-in form, or a later step of signing in, on one of the site's own pages? */
 export async function asksToSignIn(site, tab) {
   if (!site.signIn) return false;
-  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', {}] }).catch(() => []);
-  return frames.some((f) => site.signIn.test(f.result?.url ?? '') && /^(password|code|choose|push)$/.test(f.result?.has ?? ''));
+  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', { askCode: Boolean(site.askCode) }] }).catch(() => []);
+  return frames.some((f) => site.signIn.test(f.result?.url ?? '') && /^(password|code|choose|push|ask-code)$/.test(f.result?.has ?? ''));
 }
 
 /** Is this tab part-way through a sign-in, past the password (choosing how to get a code, or waiting for one)? */
-export async function midway(tab) {
-  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', {}] }).catch(() => []);
-  return frames.some((f) => ['code', 'choose', 'push'].includes(f.result?.has));
+export async function midway(tab, site) {
+  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['look', { askCode: Boolean(site?.askCode) }] }).catch(() => []);
+  return frames.some((f) => ['ask-code', 'code', 'choose', 'push'].includes(f.result?.has));
 }

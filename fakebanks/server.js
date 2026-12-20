@@ -25,6 +25,8 @@
 //   4713 Marlow Pay        a wallet with a card: username and password on two faces of one sign-in page; one address answers
 //                          every question about the card; the newest statement is drawn into its page, and the others are asked for when chosen from the list
 //   4714 Tidepool Exchange  no sign-in at all: an API that wants every question signed with a key, as Coinbase's does
+//   4715 Vesper Pay        a payment app: email, password, a page with only a "Send code" button, a nameless box that
+//                          goes on by itself at six digits; its lines come only as one file per month
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
 import http from 'node:http';
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
@@ -765,6 +767,43 @@ createSite({ port: 4714, name: 'Tidepool Exchange', color: '#0b5fa5', handler: (
     spot_positions: [{ asset: 'BTC', total_balance_fiat: 900, total_balance_crypto: 0.01, cost_basis: money('700'), is_cash: false, account_type: 'ACCOUNT_TYPE_CRYPTO' }, { asset: 'ETH', total_balance_fiat: 200, total_balance_crypto: 0.05, cost_basis: money('150'), is_cash: false, account_type: 'ACCOUNT_TYPE_CRYPTO' },
       { asset: 'ETH', total_balance_fiat: 400, total_balance_crypto: 0.1, cost_basis: money('310'), is_cash: false, account_type: 'ACCOUNT_TYPE_STAKED_FUNDS' }, { asset: 'USD', total_balance_fiat: 50.5, total_balance_crypto: 50.5, cost_basis: money('0'), is_cash: true, account_type: 'ACCOUNT_TYPE_FIAT' }, { asset: 'DOGE', total_balance_fiat: 0, total_balance_crypto: 0, cost_basis: money('0'), is_cash: false }] } });
   return c.json({ error: 'NOT_FOUND' }, 404);
+} });
+
+// ---------- 4715 Vesper Pay (a payment app; lines only as monthly files) ----------
+createSite({ port: 4715, name: 'Vesper Pay', color: '#2f6fae', handler: (c) => {
+  const { path, method, session, world, url } = c, a = world.accounts.ves, q = url.searchParams, b = method === 'POST' ? c.body() : {};
+  if (path === '/logout') { c.end(); return c.redirect('/signin'); }
+  if (path === '/signin' && method === 'POST') { if (b.credentials?.publicCredential?.credentialValue !== 'demo' || b.credentials.credentialValue !== 'vesper-demo') return c.json({ error: 'NO' }, 401); c.start({ stage: 'ask' }); return c.json({ ok: true }); }
+  if (path === '/signin/send' && method === 'POST' && session) { session.stage = 'code'; session.code = String(100000 + Math.floor(Math.random() * 900000)); return c.json({ shown: session.code }); }
+  if (path === '/signin/verify' && method === 'POST' && session) { if (!session.code || b.value !== session.code) return c.json({ error: 'NO' }, 401); session.stage = 'in'; return c.json({ ok: true }); }
+  if (path === '/signin') return c.html(`<div class="box" id="app"></div><script>
+    const app = document.getElementById('app'), $ = (id) => document.getElementById(id), post = (u, b) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    const face = { email: () => { app.innerHTML = '<h1>Log in</h1><form><label>Email, mobile, or username<input id="email" name="login_email" type="email"></label><button type="submit" id="btnNext">Next</button></form><p>Demo login: <code>demo</code> / <code>vesper-demo</code></p>'; app.querySelector('form').noValidate = true; app.querySelector('form').onsubmit = (e) => { e.preventDefault(); window.who = $('email').value; if (window.who) setTimeout(face.password, 600); }; },
+      password: () => { app.innerHTML = '<h1>Enter your password</h1><form><label>Password<input id="password" type="password"></label><button type="submit" id="btnLogin">Log in</button></form><p class="err" id="bad"></p>'; app.querySelector('form').onsubmit = async (e) => { e.preventDefault(); const r = await post('/signin', { credentials: { publicCredential: { credentialValue: window.who, credentialType: 'EMAIL' }, credentialValue: $('password').value, credentialType: 'PASSWORD' } }); if (r.ok) { location.hash = '/authflow'; face.ask(); } else $('bad').textContent = 'That did not match.'; }; },
+      ask: () => { app.innerHTML = '<h1>Confirm it is you</h1><p>We will text the number ending in 99.</p><label><input type="checkbox" id="remember"> Remember this device</label><br><button type="submit" id="send-code"><span>Send code</span></button> <button type="button">Not now</button>'; $('send-code').onclick = async () => { const r = await (await post('/signin/send', {})).json(); location.hash = '/authflow/verify'; face.verify(r.shown, $('remember').checked); }; },
+      verify: (shown, kept) => { app.innerHTML = '<h1>Check your phone</h1><p>Type the code we sent.' + (kept ? ' <span id="kept">This device will be remembered.</span>' : '') + '</p><input type="text" id="otp" aria-label="Six digits"><p>(Text message, demo: <b id="demo-code">' + shown + '</b>)</p><button type="button" id="again">Get a new code</button> <button type="button">Not now</button><p class="err" id="bad"></p>'; $('again').onclick = face.ask;
+        $('otp').oninput = async () => { if ($('otp').value.length !== 6) return; const r = await post('/signin/verify', { value: $('otp').value }); if (r.ok) location.href = '/'; else $('bad').textContent = 'That code did not match.'; }; } };
+    face.email();</script>`);
+  const inside = session?.stage === 'in';
+  if (path.startsWith('/api/')) {
+    if (!inside) return c.json({ error: 'UNAUTHENTICATED' }, 401);
+    if (path === '/api/user/profile') return c.json({ id: '77001', displayName: 'Demo Person', username: 'demo', balance: a.bal.toFixed(2), balanceOnHold: '0.00' });
+    if (path === '/api/statement/download-v2') {
+      const from = q.get('startDate'), to = q.get('endDate'), month = /^\d{4}-\d{2}-01$/.test(from ?? '') && to?.slice(0, 7) === from.slice(0, 7);
+      if (!month || q.get('csv') !== 'true' || q.get('profileId') !== '77001' || q.get('accountType') !== 'personal' || !q.get('referer')?.startsWith('/statement')) return c.json({ error: 'BAD_REQUEST' }, 400);
+      const own = a.tx.filter((t) => t.date >= from && t.date <= to), direct = a.direct.filter((t) => t.date >= from && t.date <= to), sum = (f) => a.tx.filter(f).reduce((s, t) => s + t.amount, 0);
+      if (!own.length && !direct.length) return c.json({ noContent: true });
+      const begin = a.bal - sum((t) => t.date >= from), end = a.bal - sum((t) => t.date > to), text = (n) => `${n < 0 ? '-' : '+'} $${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, cell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      const row = (t, who, note, via, into) => ['', t.id, `${t.date}T12:00:00`, t.type ?? 'Payment', /Transfer/.test(t.type) ? 'Issued' : 'Complete', note, t.type === 'Standard Transfer' ? '' : t.amount < 0 ? 'Demo Person' : who, t.type === 'Standard Transfer' ? '' : t.amount < 0 ? who : 'Demo Person', text(t.amount), '', '0', '', '0', '', via, into, '', '', '', 'Vesper', '', ''].map(cell).join(',');
+      const rows = [...own.map((t) => (t.type === 'Standard Transfer' ? row(t, '', '', '', 'HARBORLINE *4471') : row(t, ...t.desc.split(' · '), '', ''))), ...direct.map((t, i) => row(t, t.who, t.note, new Date(t.date).getUTCMonth() % 2 ? 'HARBORLINE *4471' : '', ''))];   // every other month the file does not say where the money came from
+      return c.json({ jsonData: ['Account Statement - (@demo) ,,,', 'Account Activity,,,', ',ID,Datetime,Type,Status,Note,From,To,Amount (total),Amount (tip),Amount (tax),Amount (fee),Tax Rate,Tax Exempt,Funding Source,Destination,Beginning Balance,Ending Balance,Statement Period Venmo Fees,Terminal Location,Year to Date Venmo Fees,Disclaimer',
+        `,,,,,,,,,,,,,,,,$${begin.toFixed(2)},,,,,`, ...rows, `,,,,,,,,,,,,,,,,,$${end.toFixed(2)},$0.00,,$0.00,"In case of errors:\n  - Write to us"`].join('\n') });
+    }
+    return c.json({ error: 'NOT_FOUND' }, 404);
+  }
+  if (!inside) return c.redirect('/signin');
+  if (path === '/') return c.html(`<div class="box"><h2 id="bal">Loading</h2><a class="btn" href="#pay">Pay or Request</a></div><script>fetch('/api/user/profile').then((r) => r.json()).then((p) => { document.getElementById('bal').textContent = '$' + p.balance; const i = document.createElement('i'); i.id = 'home-ready'; document.body.append(i); });</script>`);
+  return false;
 } });
 
 // ---------- 4706 Demo Mail (where the fake sites email their codes) ----------

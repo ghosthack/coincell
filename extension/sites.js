@@ -17,6 +17,7 @@ import amex from './sites/amex.js';
 import apple from './sites/apple.js';
 import target from './sites/target.js';
 import paypal from './sites/paypal.js';
+import venmo from './sites/venmo.js';
 
 export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:4680' };
 
@@ -30,6 +31,7 @@ export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:
 //   allow:    other addresses of the site Chrome must be told the extension may use
 //   skipChoice: a way of verifying a new device not to pick ('more' = "another way", where the list that follows does not take a program's pick)
 //   follow:   the rest of the data is on a second site of the same institution, reached by pressing this control on the first
+//   askCode:  after the password there is a page with only a "Send code" button, then one with a single box for it
 //   keyed:    enter the login one key at a time, for a site whose form does not take a value set in one go
 const sender = (domain) => ({ from: new RegExp(`@([a-z0-9-]+\\.)*${domain.replace(/\./g, '\\.')}$`, 'i') });
 export const SITES = [
@@ -60,6 +62,9 @@ export const SITES = [
   { id: 'paypal', name: 'PayPal', match: /^https:\/\/www\.paypal\.com\//, capture: paypal, target: 'real',
     home: 'https://www.paypal.com/myaccount/credit/cashback', loggedIn: /^https:\/\/www\.paypal\.com\/myaccount\//,
     signIn: /^https:\/\/www\.paypal\.com\/(signin|authflow)\b/, code: sender('paypal.com') },
+  { id: 'venmo', name: 'Venmo', match: /^https:\/\/account\.venmo\.com\//, capture: venmo, target: 'real',   // it texts its codes, so there is no sender to name
+    home: 'https://account.venmo.com/', loggedIn: /^https:\/\/account\.venmo\.com\/(?!signin|account\/(sign-in|log))/,
+    signIn: /^https:\/\/id\.venmo\.com\/signin\b/, allow: ['https://id.venmo.com/*'], askCode: true },
   { id: 'newrez', name: 'Newrez', match: /^https:\/\/myaccount\.newrez\.com\//, file: 'sites/newrez.js', target: 'real',
     home: 'https://myaccount.newrez.com/dashboard', loggedIn: /^https:\/\/myaccount\.newrez\.com\/dashboard/, follow: { press: '#accountDetails', label: 'Account Details' },
     signIn: /^https:\/\/myaccount\.newrez\.com\//, code: sender('newrez.com'), keyed: true },
@@ -97,6 +102,8 @@ export const SITES = [
     home: 'http://localhost:4712/home', loggedIn: /^http:\/\/localhost:4712\/(home|account)\b/, signIn: /^http:\/\/localhost:4712\/ecs\/auth\b/ },
   { id: 'marlow', name: 'Marlow Pay (demo)', match: /^http:\/\/localhost:4713\//, capture: paypal, target: 'demo',   // the same reader as PayPal, on a copy of its layout
     home: 'http://localhost:4713/myaccount/credit/cashback', loggedIn: /^http:\/\/localhost:4713\/myaccount\//, signIn: /^http:\/\/localhost:4713\/signin\b/ },
+  { id: 'vesper', name: 'Vesper Pay (demo)', match: /^http:\/\/localhost:4715\//, capture: venmo, target: 'demo',   // the same reader as Venmo, on a copy of its layout
+    home: 'http://localhost:4715/', loggedIn: /^http:\/\/localhost:4715\/(?!signin)/, signIn: /^http:\/\/localhost:4715\/signin\b/, askCode: true },
   { id: 'orchard', name: 'Orchard Card (demo)', match: /^http:\/\/localhost:4710\//, capture: apple, target: 'demo',   // the same reader as Apple, on a copy of its layout
     home: 'http://localhost:4710/', loggedIn: /^http:\/\/localhost:4710\// },
 ];

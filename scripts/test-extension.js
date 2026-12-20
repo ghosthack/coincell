@@ -52,21 +52,22 @@ try {
     4711: async (t) => { await t.fill('#eliloUserID', 'demo'); await t.fill('#eliloPassword', 'sierra-demo'); await t.click('#loginSubmit'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4712: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'willow-demo'); await t.click('#login'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4713: async (t) => { await t.fill('#email', 'demo'); await t.click('#btnNext'); await t.fill('#password', 'marlow-demo'); await t.click('#btnLogin'); await t.waitForSelector('#wallet-ready', { state: 'attached' }); },
+    4715: async (t) => { await t.fill('#email', 'demo'); await t.click('#btnNext'); await t.fill('#password', 'vesper-demo'); await t.click('#btnLogin'); await t.click('#send-code'); await t.fill('#otp', await t.locator('#demo-code').innerText()); await t.waitForSelector('#home-ready', { state: 'attached' }); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
   for (const [port, login] of Object.entries(logins)) {
     const t = tabs[port] = await context.newPage();
-    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/', 4713: 'signin' }[port] ?? 'login'}`);
+    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/', 4713: 'signin', 4715: 'signin' }[port] ?? 'login'}`);
     await login(t);
   }
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
-  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 11, null, { timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 12, null, { timeout: 60_000 });
   const sent = await results(p);
   for (const line of sent) console.log('send all    ->', line);
-  if (sent.length !== 11 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
+  if (sent.length !== 12 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
@@ -87,7 +88,7 @@ try {
   await dash('/api/refresh', { bank: 'all' });
   let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress));
   console.log('refresh all ->', states(st));
-  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 11 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all eleven sites through the extension');
+  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 12 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all twelve sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
 
   // Logged out of one site: it is reported as needing a login, with the login page left open ...
@@ -111,7 +112,7 @@ try {
   //   takes keys, one at a time) asks for the username and password on separate pages and then
   //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
   //   security question, which nothing here can answer.
-  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo' };
+  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo', vesper: 'vesper-demo' };
   const one = (s, id) => s.institutions.find((i) => i.id === id);
   const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
   for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });   // Kestrel wants an authenticator code: coincell is given the setup key and makes the codes
@@ -137,6 +138,14 @@ try {
   const codePage = context.pages().find((pg) => /localhost:4704\/login\/code/.test(pg.url()));
   if ((await dash('/api/code', { site: 'kestrel', code: '123456' })).ok) fail('a code must only be accepted for a site that is waiting for one');
   await dash('/api/code', { site: 'meridian', code: await codePage.locator('#demo-code').innerText() });
+  // Vesper shows a page with only a "Send code" button, then one box with no name; its code is texted too.
+  st = await until('Vesper to ask for its code', (s) => ['needs-code', 'failed', 'needs-login'].includes(one(s, 'vesper').progress?.state), 200_000);
+  const vesperPage = context.pages().find((pg) => /localhost:4715\/signin#\/authflow\/verify/.test(pg.url()));
+  if (!vesperPage) fail(`Vesper should have been asked to send its code: ${one(st, 'vesper').progress?.message}`);
+  else {
+    if (!await vesperPage.locator('#kept').count()) fail('Vesper offers to remember the device; that should have been ticked');
+    await dash('/api/code', { site: 'vesper', code: await vesperPage.locator('#demo-code').innerText() });
+  }
   st = await until('the refresh that signs in', settledAll, 240_000);
   console.log('signs in    ->', states(st));
   // Copperleaf's new-device check: coincell tries "another way" and its home-made list, which ignores a
@@ -152,7 +161,7 @@ try {
   const harborNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '';
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
   else console.log('promotion   -> harborline landed on a promotion after signing in, and coincell went on to the accounts');
-  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow', 'vesper']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);
 
@@ -241,7 +250,7 @@ try {
   if (!pages.length) fail('the recording is missing the page outline');
   const login = data.find((e) => e.method === 'POST' && /\/api\/session$/.test(e.url));
   console.log(`recording   -> login request kept as ${JSON.stringify(login?.sent)} with headers ${JSON.stringify(login?.sentHeaders)}`);
-  if (login?.sent?.password !== 'aaaaaaa-aaaa') fail('the recording should hold the login request with its values masked');
+  if (login?.sent?.password !== '(not kept)' || !login.sent.username) fail('the recording should hold the login request, and nothing of the password');
   const leaked = ['GREENLEAF', 'BAKERY', 'Kestrel Cash', '0085', 'kestrel-demo'].filter((s) => recorded.includes(s));
   if (leaked.length) fail(`the recording contains real values: ${leaked.join(', ')}`); else console.log('recording   -> no merchant names, card name, card number or password in the file');
 } finally {

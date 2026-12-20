@@ -48,6 +48,7 @@ export function buildWorld(now = new Date()) {
     sib: card('sierra', 'Sierra Blue Card', '72009', -31.5, 3000),   // never used in this story
     wil: card('willow', 'Willow Store Card', '2286', 0, 1500),   // a store's own card: one purchase a month
     mar: { ...card('marlow', 'Marlow Cashback Card', '6158', 0, 4000), statements: [] },   // a wallet's card, first used in September
+    ves: { ...bank('vesper', 'Vesper balance', null, 40), direct: [] },   // a payment app; `direct` holds payments it took straight from checking
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
   };
@@ -163,6 +164,11 @@ export function buildWorld(now = new Date()) {
       if (dom === 11 && A.mar.statement.remaining > 0) { const due = A.mar.statement.remaining; post('mar', date, 'ONLINE PAYMENT', due, 'PAYMENT'); schedule(d, 1, (dt) => post('chk', dt, 'MARLOW CARD PYMT', -due, 'ACH')); }
       if (dom === 18) { const before = A.mar.statement.balance; A.mar.statement = { balance: cents(-A.mar.bal), remaining: cents(Math.max(0, -A.mar.bal)), closeDate: date, dueDate: iso(new Date(d.getFullYear(), d.getMonth() + 1, 13)) }; A.mar.statements.push({ date, before, after: A.mar.statement.balance, dueDate: A.mar.statement.dueDate }); }
     }
+    // Vesper: money to and from friends, some of it moved on to checking, and one payment a month that never touches its balance.
+    if (dom === 2) post('ves', date, 'Ana Example · Dinner, drinks', -12.5, 'Payment');
+    if (dom === 17) post('ves', date, 'Bo Example · Concert', 30, 'Payment');
+    if (dom === 27) { post('ves', date, 'Standard Transfer to HARBORLINE *4471', -10, 'Standard Transfer'); schedule(d, 1, (dt) => post('chk', dt, 'Transfer from Vesper Pay', 10, 'Transfer')); }
+    if (dom === 8) { post('chk', date, 'VESPER PAYMENT', -22, 'ACH'); A.ves.direct.push({ id: `VD${date.replace(/-/g, '')}`, date, who: 'Cy Example', note: 'Club dues', amount: -22 }); }
     // Orchard: purchases, a monthly installment (which moves from "later" to the balance), a payment from checking, and savings that only show monthly totals.
     if (dom === 7 || dom === 23) post('orc', date, dom === 7 ? 'Example Books, Music & More' : 'Example "Corner" Cafe', -cents(18.4 + d.getMonth() + dom / 10), 'Purchase');
     if (date === '2026-08-12') post('orc', date, 'Example Books, Music & More', 12.5, 'Credit');
