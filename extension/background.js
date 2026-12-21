@@ -196,6 +196,7 @@ async function sendSite(tab) {
 // it, and the site it leads to is read as well.
 async function sendAndFollow(tab) {
   const first = await sendSite(tab), site = siteFor(tab.url);
+  if (first.ok && site) await sendIcon(site, tab).catch((e) => trace(`${site.id}: no icon sent (${e.message})`));   // read, from the popup or the dashboard
   if (!first.ok || !site?.follow) return first;
   const others = SITES.filter((s) => s.id === site.id && s.target === site.target && s !== site && s.loggedIn);
   const before = new Set((await chrome.tabs.query({})).map((t) => t.id));
@@ -248,6 +249,20 @@ globalThis.coincellTest = { setRecording };   // for scripts/test-extension.js; 
 // "Refresh" means: open the site (in a background tab, so the tab you are using is left alone),
 // read it if you are logged in, and say so if you are not.
 const busy = new Set();
+// The tab's own icon, for the dashboard's tables: fetched by the extension, or by the page itself when
+// the icon lives somewhere the extension may not go. Sent at most once a month per site.
+async function sendIcon(site, tab) {
+  const { icons = {} } = await chrome.storage.local.get('icons'), key = `${site.target}:${site.id}`;
+  if (Date.now() - (icons[key] ?? 0) < 30 * 86_400_000) return;
+  const url = (await chrome.tabs.get(tab.id)).favIconUrl;
+  if (!url || !/^(https?|data):/.test(url)) throw new Error('the tab has none');
+  const toBase64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+  let icon = await fetch(url, { credentials: 'omit' }).then(async (res) => (res.ok ? { type: res.headers.get('content-type'), data: toBase64(await res.arrayBuffer()) } : null)).catch(() => null);
+  icon ??= await inPage(tab.id, async (u) => { const res = await fetch(u); if (!res.ok) return null; const blob = await res.blob(); return { type: blob.type, data: await new Promise((done) => { const r = new FileReader(); r.onload = () => done(String(r.result).split(',')[1]); r.readAsDataURL(blob); }) }; }, [url]).catch(() => null);
+  if (!icon) throw new Error('it could not be fetched');
+  await post(TARGETS[site.target], '/ext/favicon', { site: site.id, ...icon });
+  await chrome.storage.local.set({ icons: { ...icons, [key]: Date.now() } });
+}
 const say = (site, state, message, warnings) => (trace(`${site.id}: ${state}`), post(TARGETS[site.target], '/ext/progress', { site: site.id, state, message, warnings }).catch(() => {}));
 const settled = async (tabId, ms = 30_000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) { if ((await chrome.tabs.get(tabId)).status === 'complete') break; } await sleep(2500); return chrome.tabs.get(tabId); };
 

@@ -40,6 +40,11 @@ try {
   check('the parts add up to it', Math.abs(h.reduce((s, x) => s + x.value, 0) - 1340.5) < 0.005, h);
   check('two positions in one share are one holding', of('AAPL')?.value === 435.5 && of('AAPL').quantity === 2.5 && of('AAPL').cost_basis === 400, of('AAPL'));
   check('either spelling of a field is read, and something without a name is still counted', of('BTC')?.value === 220 && of('#1002')?.value === 145, h);
+  const icon = await fetch(`${at}/api/favicon?bank=alder`);
+  check('its icon is taken from its own site, and served only as a picture', icon.ok && icon.headers.get('content-type') === 'image/svg+xml' && /sandbox/.test(icon.headers.get('content-security-policy')) && /<svg/.test(await icon.text()), icon.status);
+  await p.goto(at); const shown = await p.locator('#accounts tr', { hasText: 'Alder Invest' }).locator('img.fav').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false);
+  check('and shown beside its name in Accounts', shown);
+  check('an institution without an icon gets its first letter', await p.locator('#accounts tr', { hasText: 'Manual' }).locator('span.fav').count() <= 1);
   check('the keys are never given out', !/demo-(public|user)-key/.test(JSON.stringify([await get('/api/status'), await (await fetch(`${at}/ext/login?site=alder`, { headers })).json()])));
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); demo.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }

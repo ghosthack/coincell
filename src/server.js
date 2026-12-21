@@ -7,6 +7,7 @@ import { PUBLIC_DIR, DEMO, ROOT, dataPath } from './paths.js';
 import { getAccounts, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports } from './db.js';
 import { poll, command, extension, active, progressBy, setProgress, nextRun, offerCode, takeCode, trace, tracing, fromOurExtension } from './bridge.js';
 import { compareWithLastTime } from './checks.js';
+import { saveFavicon, getFavicon, faviconVersions } from './favicons.js';
 import { BANKS } from './banks/index.js';
 import { runSync, state } from './sync.js';
 import { getInsights } from './insights.js';
@@ -74,7 +75,14 @@ const server = http.createServer(async (req, res) => {
           history: getHistoryNote(),
           cardColors: getSettings().cardColors ?? {},
           cardNetworks: getSettings().cardNetworks ?? {},
+          favicons: faviconVersions(),
         });
+      }
+      case 'GET /api/favicon': {   // an institution's icon, as its own site sent it; shown only as a picture
+        const icon = BANKS.some((b) => b.id === url.searchParams.get('bank')) && getFavicon(url.searchParams.get('bank'));
+        if (!icon) return json(res, 404, { error: 'No icon' });
+        res.writeHead(200, { 'content-type': icon.type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+        return res.end(icon.bytes);
       }
       case 'GET /api/networth': return json(res, 200, getNetWorth());
       case 'GET /api/networth-types': return json(res, 200, getNetWorthByType());
@@ -107,6 +115,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/ext/') && !fromOurExtension(req)) { trace(`turned away ${route}: an extension without this coincell's key`); return json(res, 403, { error: 'This coincell talks only to the extension given its key' }); }
     if (route === 'GET /ext/poll') return poll(res, url.searchParams.get('sites')?.split(',').filter(Boolean), url.searchParams.get('signin')?.split(',').filter(Boolean), url.searchParams.get('v'), (cmd) => json(res, 200, { ...cmd, want: extensionOnDisk(), trace: tracing }));
     if (route === 'POST /ext/trace') { const { line } = await readBody(req); trace(`  extension: ${String(line ?? '').slice(0, 500)}`); return json(res, 200, { ok: true }); }
+    if (route === 'POST /ext/favicon') {
+      const { site, type, data } = await readBody(req);
+      if (!BANKS.some((b) => b.id === site)) return json(res, 400, { error: 'Unknown site' });
+      try { saveFavicon(site, type, data); } catch (e) { return json(res, 400, { error: e.message }); }
+      return json(res, 200, { ok: true });
+    }
     if (route === 'POST /ext/progress') {
       const { site, state: s, message, warnings } = await readBody(req);
       if (BANKS.some((b) => b.id === site)) setProgress(site, s, message, warnings);

@@ -72,7 +72,7 @@ function createSite({ port, name, color, handler }) {
       end: () => sessions.delete(sid),
       redirect: (to) => send(302, 'text/plain', '', { location: to }),
       json: (obj, code = 200) => send(code, 'application/json', JSON.stringify(obj)),
-      html: (body, code = 200) => send(code, 'text/html; charset=utf-8', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(name)}</title><style>
+      html: (body, code = 200) => send(code, 'text/html; charset=utf-8', `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="/favicon.svg"><title>${esc(name)}</title><style>
         body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#1c1c1c;background:#f6f6f4}
         header{background:${color};color:#fff;padding:14px 28px;display:flex;justify-content:space-between;align-items:center}
         header b{font-size:19px} header a{color:#fff} .demo{background:#fff6d6;padding:6px 28px;font-size:13px}
@@ -86,6 +86,7 @@ function createSite({ port, name, color, handler }) {
     };
     // What a site can tell about the browser visiting it: open /_browser on any of the fake sites.
     // The top half is what the server receives; the bottom half is what a script in the page can read.
+    if (url.pathname === '/favicon.svg') return send(200, 'image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${color}"/><text x="16" y="22.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#fff">${esc(name[0])}</text></svg>`);
     if (url.pathname === '/_browser') {
       const sent = ['user-agent', 'sec-ch-ua', 'sec-ch-ua-platform', 'accept-language'].map((h) => `<tr><td>${h}</td><td id="h-${h}">${esc(req.headers[h] ?? '(not sent)')}</td></tr>`).join('');
       return ctx.html(`<div class="box"><h2>What this site can see about your browser</h2><h3>Sent with the request</h3><table>${sent}</table>

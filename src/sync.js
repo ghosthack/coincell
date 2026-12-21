@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { BANKS, getBank } from './banks/index.js';
 import { loginSavedAt } from './logins.js';
 import { saveSnapshot, linkTransfers, recordImport } from './db.js';
+import { fetchFavicon } from './favicons.js';
 
 export const state = { running: false, bank: null, startedAt: null, log: [], last: null };
 
@@ -9,6 +10,7 @@ async function syncOne(bank, log) {
   const result = await bank.sync({ log });
   const snaps = Array.isArray(result) ? result : [result];
   for (const s of snaps) saveSnapshot(bank.id, s);
+  await fetchFavicon(bank).catch((e) => log(`(its icon could not be fetched: ${e.message})`));
   return snaps.at(-1)?.accounts?.length ?? 0;
 }
 

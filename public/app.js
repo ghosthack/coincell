@@ -43,6 +43,11 @@ function el(tag, attrs = {}, ...children) {
 }
 const s = (tag, attrs, ...children) => el(tag, { ...attrs, svg: true }, ...children);
 
+// An institution's name with its own icon before it, or its first letter where it has sent none yet.
+let favicons = {};
+const named = (bank, name) => [favicons[bank] ? el('img', { class: 'fav', src: `/api/favicon?bank=${encodeURIComponent(bank)}&v=${favicons[bank]}`, alt: '' })
+  : el('span', { class: 'fav', 'aria-hidden': 'true' }, String(name ?? '?').trim()[0]?.toUpperCase() ?? '?'), name];
+
 function table(target, columns, rows, emptyText) {
   target.replaceChildren();
   if (!rows.length) return target.append(el('div', { class: 'empty' }, emptyText));
@@ -199,11 +204,12 @@ async function load() {
   ].map(([label, value, sub, colour]) => el('div', { class: 'card tile' }, el('div', { class: 'label' }, colour ? el('i', { style: `background:var(--series-${colour})` }) : null, label), el('div', { class: 'value' }, showAmounts ? money(value) : pcOwned(value)), el('div', { class: 'sub' }, ofOwned(value) + sub))));
 
   drawAllocation(b);
+  favicons = overview.favicons ?? {};
   window.drawCards(accounts, overview.cardColors, overview.cardNetworks);
 
   table($('accounts'), [
     { label: 'Account', get: (r) => r.name },
-    { label: 'Institution', get: (r) => r.bank_name, cls: 'muted' },
+    { label: 'Institution', get: (r) => named(r.bank, r.bank_name), cls: 'muted' },
     { label: 'Number', get: (r) => (r.mask ? `••${r.mask}` : ''), cls: 'muted' },
     { label: 'Type', get: (r) => TYPE[r.type] ?? r.type, cls: 'muted' },
     { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
@@ -213,7 +219,7 @@ async function load() {
   const due = accounts.filter((a) => a.due_amount > 0 && a.due_date).sort((x, y) => x.due_date.localeCompare(y.due_date));
   table($('payments'), [
     { label: 'Account', get: (r) => `${r.name} ••${r.mask ?? ''}` },
-    { label: 'Institution', get: (r) => r.bank_name, cls: 'muted' },
+    { label: 'Institution', get: (r) => named(r.bank, r.bank_name), cls: 'muted' },
     { label: 'Due', get: (r) => { const d = daysUntil(r.due_date); return `${fmtDate(r.due_date, { month: 'short', day: 'numeric' })} (${d < 0 ? `${-d} days overdue` : d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`})`; } },
     { label: 'Amount to pay', num: true, title: 'The percentage is the share of your cash on hand', get: (r) => withShare(money(r.due_amount), r.due_amount, b.cash) },
     { label: 'Total owed', num: true, title: 'The percentage is the share of everything you owe', get: (r) => withShare(money(-r.balance), r.balance, owed), cls: 'muted' },
@@ -308,7 +314,7 @@ function showStanding(st) {
   if (document.activeElement?.classList.contains('code-input')) return;   // you are typing a code: leave the table alone
   $('ext-note').textContent = st.institutions.some((i) => i.readBy === 'extension') ? (st.extension ? `Browser extension ${st.extensionVersion ?? ''} connected.` : 'Browser extension not connected: open Chrome with the coincell extension loaded.') : '';
   table($('institutions'), [
-    { label: 'Institution', get: (r) => r.name },
+    { label: 'Institution', get: (r) => named(r.id, r.name) },
     { label: 'Read through', get: (r) => READ_BY[r.readBy], cls: 'muted' },
     { label: 'Data as of', get: (r) => (r.asOf ? fmtDate(r.asOf, { month: 'short', day: 'numeric' }) : '–'), cls: 'muted' },
     { label: 'Last refresh', get: standing, cls: 'wrap' },
@@ -318,7 +324,7 @@ function showStanding(st) {
   // Settings: one row per institution the extension can sign in to.
   table($('logins'), [
     // Two columns, so it fits a phone: the name with its details underneath, and the button.
-    { label: 'Institution', get: (r) => [r.name, el('div', { class: 'muted' }, r.isDefault ? st.codesInbox || 'First Gmail in Chrome'
+    { label: 'Institution', get: (r) => [...(r.isDefault ? [r.name] : named(r.id, r.name)), el('div', { class: 'muted' }, r.isDefault ? st.codesInbox || 'First Gmail in Chrome'
       : [r.loginSavedAt ? `${r.usesKey ? 'Key' : 'Login'} saved ${ago(r.loginSavedAt)}` : r.usesKey ? 'No key' : 'No login', r.makesCodes && 'authenticator', r.inbox && `codes to ${r.inbox}`].filter(Boolean).join(' · ')),
       // A site waiting for a sign-in code asks for it here, where its login lives.
       r.progress?.state === 'needs-code' ? el('form', { class: 'code-form', 'data-code': r.id }, el('input', { class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'code', 'aria-label': `Sign-in code for ${r.name}`, title: r.progress.message, maxlength: 10 }), el('button', { class: 'small' }, 'Enter')) : null] },

@@ -5,7 +5,7 @@ import { KEY_FORM } from '../etoro.js';
 
 const BASE = 'http://localhost:4716';
 export default {
-  id: 'alder', name: 'Alder Invest', usesKey: true, keyForm: KEY_FORM,
+  id: 'alder', name: 'Alder Invest', usesKey: true, favicon: `${BASE}/favicon.svg`, keyForm: KEY_FORM,
   async readKey(text) { const login = parsePair(text); await checkPair(login, BASE); return login; },
   async sync({ log }) {
     const login = getLogin('alder');

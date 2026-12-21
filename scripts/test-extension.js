@@ -74,6 +74,9 @@ try {
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
   const lake = sent.find((l) => /Lakeshore/.test(l)) ?? '';
   if (!/then from "Account Details"/.test(lake)) fail(`Lakeshore's second site should have been reached and read: ${lake}`);
+  const icons = Object.keys((await (await fetch('http://localhost:4690/api/overview')).json()).favicons ?? {});
+  const want = ['harborline', 'kestrel', 'copperleaf', 'meridian', 'lakeshore', 'pinecrest'].filter((id) => !icons.includes(id));
+  if (want.length) fail(`no icon was sent for ${want.join(', ')}`); else console.log(`icons       -> ${icons.length} sent by the extension`);
   const verify = spawnSync('node', ['scripts/verify-fake.js'], { cwd: root, env, encoding: 'utf8' });
   const lines = verify.stdout.trim().split('\n');
   console.log(`data check  -> ${lines.filter((l) => l.startsWith('ok')).length} passed, ${lines.filter((l) => l.startsWith('FAIL')).length} failed: ${lines.at(-1)}`);
