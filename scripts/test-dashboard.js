@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { bridgeLog } from './bridge-log.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-dash-'));
-const server = spawn('node', ['src/server.js'], { env: { ...process.env, COINCELL_DEMO: '1', COINCELL_DATA: tmp }, stdio: ['ignore', 'pipe', 'inherit'] });
+const server = spawn('node', ['src/server.js'], { env: { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_DATA: tmp }, stdio: ['ignore', 'pipe', 'inherit'] });
 let bad = 0, browser;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
 try {

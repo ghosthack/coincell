@@ -120,6 +120,17 @@ site's services answered, with no financial data, which is the first thing to re
 
 `npm run demo:test-extension` runs the whole thing against the made-up institutions and checks the result.
 
+Two settings help when the dashboard and the extension do not seem to be talking:
+
+- `COINCELL_BRIDGE_LOG=1` prints, with times, every request the extension makes for work, every command it is
+  given and every report it sends back. A file path writes the same to that file. While it is on, the extension
+  adds its own side: which tabs it opened, used and closed. The tests always turn it on and show the end of it
+  when they fail.
+- `COINCELL_EXTENSION_KEY=<anything>` makes coincell talk only to an extension holding the same key, and turn any
+  other away. Every Chrome with the extension loaded listens to both the demo and the real dashboard, so without
+  it a second Chrome can take work meant for another. The tests use it so that a Chrome you have open does not
+  take the work meant for theirs.
+
 ## Insights tab
 
 A suggestions panel and charts (saved vs market, a money flow diagram, a spending calendar, the cash runway,

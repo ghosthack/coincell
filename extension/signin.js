@@ -12,6 +12,7 @@
 // Fields are set the plain way, then the page is told about it. Nothing here pretends to be a
 // person or hides that a program is filling in the form.
 import { SITES, TARGETS } from './sites.js';
+import { coincellHeaders } from './key.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -258,7 +259,7 @@ async function awaitCode(site, inbox, since, authenticator, old, stillAsking = a
   const base = TARGETS[site.target];
   let inboxOk = true, passedOver = 0;
   for (const end = Date.now() + 5 * 60_000, start = Date.now(); Date.now() < end; await sleep(3000)) {
-    const typed = await fetch(`${base}/ext/code?site=${site.id}`, { headers: { 'x-coincell': '1' } }).then((r) => r.json()).catch(() => ({}));
+    const typed = await fetch(`${base}/ext/code?site=${site.id}`, { headers: await coincellHeaders() }).then((r) => r.json()).catch(() => ({}));
     if (typed.code) return { code: typed.code, how: 'typed on the dashboard' };
     // You may have entered it on the site yourself: once the page no longer asks for a code, there is nothing to wait for.
     if (!(await stillAsking())) return { movedOn: true };
@@ -286,7 +287,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
   const isIn = (url) => family.some((s) => s.loggedIn.test(url ?? ''));
   if (!site.signIn) return { ok: false };
   const key = `${site.target}:${site.id}`;
-  const login = await fetch(`${TARGETS[site.target]}/ext/login?site=${site.id}`, { headers: { 'x-coincell': '1' } }).then((r) => r.json()).catch(() => ({}));
+  const login = await fetch(`${TARGETS[site.target]}/ext/login?site=${site.id}`, { headers: await coincellHeaders() }).then((r) => r.json()).catch(() => ({}));
   if (!login.username) return { ok: false, message: login.error };   // no saved login: you log in, as before
   // plainFill is a switch for the tests only: it leaves out the add-and-remove step, to show the careless fake sites do refuse without it.
   const { rejected = {}, plainFill = false } = await chrome.storage.local.get(['rejected', 'plainFill']);
@@ -318,7 +319,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
     const all = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: onPage, args: ['outline', {}] }).catch(() => []);
     const size = (o) => (o?.headings?.length ?? 0) + (o?.buttons?.length ?? 0) + (o?.fields?.filter((f) => f.shown).length ?? 0);
     const outline = all.find((r) => r.frameId === frame && size(r.result))?.result ?? all.map((r) => r.result).sort((x, y) => size(y) - size(x))[0];
-    if (outline) await fetch(`${TARGETS[site.target]}/api/recordings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' },
+    if (outline) await fetch(`${TARGETS[site.target]}/api/recordings`, { method: 'POST', headers: await coincellHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ host: `${site.id}.signin`, entry: { kind: 'signin', at: new Date().toISOString(), version: chrome.runtime.getManifest().version, has, outline } }) }).catch(() => {});
   };
   const acted = new Set();
@@ -451,7 +452,7 @@ export async function describe(site) {
     for (const f of frames) {
       const o = f.result;
       if (!o || !((o.headings?.length ?? 0) + (o.buttons?.length ?? 0) + (o.fields?.filter((x) => x.shown).length ?? 0))) continue;
-      await fetch(`${TARGETS[site.target]}/api/recordings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' },
+      await fetch(`${TARGETS[site.target]}/api/recordings`, { method: 'POST', headers: await coincellHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ host: `${site.id}.signin`, entry: { kind: 'signin', at: new Date().toISOString(), version: chrome.runtime.getManifest().version, has: `described (frame ${f.frameId})`, outline: o } }) }).catch(() => {});
     }
   }

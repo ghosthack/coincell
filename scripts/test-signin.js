@@ -12,10 +12,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { bridgeLog, extensionKey, giveKey } from './bridge-log.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-signin-'));
-const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_DATA: path.join(tmp, 'data') };
+const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data') };
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -26,6 +27,7 @@ const context = await chromium.launchPersistentContext(path.join(tmp, 'profile')
   args: [`--disable-extensions-except=${path.join(root, 'extension')}`, `--load-extension=${path.join(root, 'extension')}`],
 });
 try {
+  await giveKey(context, env.COINCELL_EXTENSION_KEY);
   const dash = (p, body) => fetch(`http://localhost:4690${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) } : undefined).then((r) => r.json());
   const until = async (test, ms) => { let st; for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { st = await dash('/api/status'); if (test(st)) break; } return st; };
   const one = (st, id) => st.institutions.find((i) => i.id === id);

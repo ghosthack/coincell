@@ -13,10 +13,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { totp } from '../src/totp.js';
 import { wholeSite } from '../extension/sites.js';
+import { bridgeLog, extensionKey, giveKey } from './bridge-log.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-ext-'));
-const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_DATA: path.join(tmp, 'data') };
+const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data') };
 const fail = (msg) => { console.error(`FAIL ${msg}`); process.exitCode = 1; };
 
 const demo = spawn('node', ['scripts/demo.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -27,7 +28,7 @@ const context = await chromium.launchPersistentContext(path.join(tmp, 'profile')
   args: [`--disable-extensions-except=${path.join(root, 'extension')}`, `--load-extension=${path.join(root, 'extension')}`],
 });
 try {
-  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const worker = await giveKey(context, env.COINCELL_EXTENSION_KEY);
   const extension = new URL(worker.url()).host;
   const popup = async (query = '') => { const p = await context.newPage(); await p.goto(`chrome-extension://${extension}/popup.html${query}`); return p; };
   const results = (p) => p.locator('#results .result').evaluateAll((rows) => rows.map((r) => r.innerText.replace(/\n/g, ' ')));
@@ -197,7 +198,7 @@ try {
   if (one(st, 'meridian').progress.state !== 'done') fail(`a code entered on the site itself should let coincell carry on: ${one(st, 'meridian').progress.message}`);
 
   // Changing only the password keeps the saved username, and the other way round.
-  const peek = async () => (await fetch('http://localhost:4690/ext/login?site=lakeshore', { headers: { 'x-coincell': '1' } })).json();
+  const peek = async () => (await fetch('http://localhost:4690/ext/login?site=lakeshore', { headers: { 'x-coincell': '1', 'x-coincell-key': env.COINCELL_EXTENSION_KEY } })).json();
   await dash('/api/logins', { site: 'lakeshore', password: 'changed-password' });
   let saved = await peek();
   if (saved.username !== 'demo' || saved.password !== 'changed-password') fail('changing only the password should keep the saved username');
@@ -209,8 +210,9 @@ try {
   // The password leaves coincell only for the extension: not in the status, and not without the header pages cannot send.
   const statusText = JSON.stringify(await dash('/api/status'));
   if (Object.values(passwords).some((pw) => statusText.includes(pw)) || statusText.includes('not-the-password') || /JBSWY3DP/i.test(statusText)) fail('the status must never contain a password or a setup key');
-  if (/JBSWY3DP/i.test(await (await fetch('http://localhost:4690/ext/login?site=kestrel', { headers: { 'x-coincell': '1' } })).text())) fail('the setup key must never leave coincell, not even to the extension');
+  if (/JBSWY3DP/i.test(await (await fetch('http://localhost:4690/ext/login?site=kestrel', { headers: { 'x-coincell': '1', 'x-coincell-key': env.COINCELL_EXTENSION_KEY } })).text())) fail('the setup key must never leave coincell, not even to the extension');
   if ((await fetch('http://localhost:4690/ext/login?site=kestrel')).status !== 403) fail('a saved login must not be readable by a web page');
+  if ((await fetch('http://localhost:4690/ext/login?site=kestrel', { headers: { 'x-coincell': '1' } })).status !== 403) fail('an extension without the key must be turned away');
   else console.log('saved login -> not in the status, and refused to anything that is not the extension');
   await dash('/api/logins', { site: 'harborline', remove: true });
   await tabs[4701].goto('http://localhost:4701/login'); await logins[4701](tabs[4701]);

@@ -1,11 +1,31 @@
 // Runs the site scripts in your tabs and hands what they collect to coincell on this computer.
 import { SITES, TARGETS, siteFor, targetFor, wholeSite } from './sites.js';
 import { signIn, describe, midway, asksToSignIn } from './signin.js';
+import { coincellHeaders } from './key.js';
+
+// A coincell started with COINCELL_BRIDGE_LOG asks, in its poll answers, for a running account of what
+// this extension does. The lines go to that coincell's log, beside its own, and nowhere else: what
+// happened to which tab and site, never anything read from a page. The choice is kept for the session,
+// as Chrome stops this worker when it is idle and starts it again.
+let traceTo = null;
+async function trace(line) {
+  traceTo ??= (await chrome.storage.session.get('traceTo')).traceTo ?? [];
+  const at = new Date().toISOString().slice(11, 23);
+  for (const name of traceTo) fetch(`${TARGETS[name]}/ext/trace`, { method: 'POST', headers: await coincellHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ line: `${at} ${line}` }) }).catch(() => {});
+}
+async function setTracing(name, on) {
+  traceTo ??= (await chrome.storage.session.get('traceTo')).traceTo ?? [];
+  if (on === traceTo.includes(name)) return;
+  traceTo = on ? [...traceTo, name] : traceTo.filter((n) => n !== name);
+  await chrome.storage.session.set({ traceTo });
+}
+trace('worker started');
+chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) => trace(`tab ${tabId} closed${isWindowClosing ? ` with its window ${windowId}` : ''}`));
 
 async function post(base, path, body) {
   let res;
   try {
-    res = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) });
+    res = await fetch(base + path, { method: 'POST', headers: await coincellHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
   } catch {
     throw new Error(`coincell is not running at ${base}. Start it with "${base === TARGETS.demo ? 'npm run demo' : 'npm start'}".`);
   }
@@ -180,7 +200,7 @@ async function sendAndFollow(tab) {
   there = await settled(there.id);
   await chrome.tabs.update(there.id, { active: true }).catch(() => {});
   const second = await sendSite(there);
-  if (there.id !== tab.id) await chrome.tabs.remove(there.id).catch(() => {});
+  if (there.id !== tab.id) { trace(`${site.id}: closing tab ${there.id} of the second site`); await chrome.tabs.remove(there.id).catch(() => {}); }
   if (!second.ok) return short(`the second site could not be read (${second.message})`);
   return { ...second, name: first.name, message: `${first.message}; then from "${site.follow.label}": ${second.message}`, warnings: [...(first.warnings ?? []), ...(second.warnings ?? [])] };
 }
@@ -221,7 +241,7 @@ globalThis.coincellTest = { setRecording };   // for scripts/test-extension.js; 
 // "Refresh" means: open the site (in a background tab, so the tab you are using is left alone),
 // read it if you are logged in, and say so if you are not.
 const busy = new Set();
-const say = (site, state, message, warnings) => post(TARGETS[site.target], '/ext/progress', { site: site.id, state, message, warnings }).catch(() => {});
+const say = (site, state, message, warnings) => (trace(`${site.id}: ${state}`), post(TARGETS[site.target], '/ext/progress', { site: site.id, state, message, warnings }).catch(() => {}));
 const settled = async (tabId, ms = 30_000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) { if ((await chrome.tabs.get(tabId)).status === 'complete') break; } await sleep(2500); return chrome.tabs.get(tabId); };
 
 // Pages often do nothing while their tab is out of view. So a tab being worked on is always brought
@@ -231,17 +251,19 @@ const front = async (tab) => { await chrome.tabs.update(tab.id, { active: true }
 async function openWork(url) {
   const { workWindow } = await chrome.storage.session.get('workWindow');
   if (workWindow != null) {
-    try { await chrome.windows.get(workWindow); return await chrome.tabs.create({ windowId: workWindow, url, active: true }); } catch { /* that window was closed */ }
+    try { await chrome.windows.get(workWindow); const tab = await chrome.tabs.create({ windowId: workWindow, url, active: true }); trace(`opened tab ${tab.id} in work window ${workWindow}`); return tab; } catch { /* that window was closed */ }
   }
   const win = await chrome.windows.create({ url, focused: true });
   await chrome.storage.session.set({ workWindow: win.id });
+  trace(`opened tab ${win.tabs[0].id} in a new work window ${win.id}`);
   return win.tabs[0];
 }
 
 async function refreshOne(site) {
   const key = `${site.target}:${site.id}`;
-  if (busy.has(key)) return;
+  if (busy.has(key)) return void trace(`${key}: already being read`);
   busy.add(key);
+  trace(`${key}: refresh`);
   // A site waiting for a login must be read the moment you are in, however recently it was last read.
   const awaitLogin = async (message) => { const { cool = {} } = await chrome.storage.session.get('cool'); delete cool[key]; await chrome.storage.session.set({ cool }); await say(site, 'needs-login', message); };
   try {
@@ -257,6 +279,7 @@ async function refreshOne(site) {
       if (earlier && site.signIn?.test(earlier.url ?? '') && !site.loggedIn.test(earlier.url ?? '') && await midway(earlier, site)) tab = earlier;
       else { if (earlier) await chrome.tabs.remove(earlier.id).catch(() => {}); tab = await settled((await openWork(site.home)).id); }
       opened = true;
+      trace(`${key}: ${earlier && tab === earlier ? `carrying on in tab ${tab.id}` : `using tab ${tab.id}${earlier ? `, in place of tab ${earlier.id}` : ''}`}`);
       await chrome.storage.session.set({ mine: { ...mine, [key]: site.loggedIn.test(tab.url ?? '') ? undefined : tab.id } });
     }
     await front(tab);
@@ -281,7 +304,7 @@ async function refreshOne(site) {
       await say(site, 'done', r.message, r.warnings);
       const { cool = {} } = await chrome.storage.session.get('cool');   // read; no need to read it again for a while
       await chrome.storage.session.set({ cool: { ...cool, [key]: Date.now() } });
-      if (opened && !site.ownTab) await chrome.tabs.remove(tab.id).catch(() => {});
+      if (opened && !site.ownTab) { trace(`${key}: read, closing tab ${tab.id}`); await chrome.tabs.remove(tab.id).catch(() => {}); }
     } else if (/not logged in/i.test(r.message)) await awaitLogin(r.message);
     else await say(site, 'failed', r.message);
   } catch (e) {
@@ -299,9 +322,11 @@ async function listen(name) {
   try {
     for (;;) {
       const canSignIn = [...new Set(SITES.filter((s) => s.target === name && s.signIn).map((s) => s.id))];
-      const res = await fetch(`${TARGETS[name]}/ext/poll?sites=${ids.join(',')}&signin=${canSignIn.join(',')}&v=${chrome.runtime.getManifest().version}`, { headers: { 'x-coincell': '1' } }).catch(() => null);
+      const res = await fetch(`${TARGETS[name]}/ext/poll?sites=${ids.join(',')}&signin=${canSignIn.join(',')}&v=${chrome.runtime.getManifest().version}`, { headers: await coincellHeaders() }).catch(() => null);
       if (!res?.ok) break;   // coincell is not running there; the alarm below tries again
       const cmd = await res.json().catch(() => ({}));
+      await setTracing(name, Boolean(cmd.trace));
+      if (cmd.type) trace(`${name}: told ${JSON.stringify({ ...cmd, want: undefined, trace: undefined })}`);
       // coincell says which version of this extension is in its folder. If that is not the one
       // running, the files changed: load them. At most once per version, so a mismatch cannot loop.
       const mine = chrome.runtime.getManifest().version;
@@ -325,6 +350,7 @@ chrome.alarms.create('listen', { periodInMinutes: 0.5 });   // the browser puts 
 chrome.alarms.onAlarm.addListener(listenAll);
 chrome.runtime.onStartup.addListener(listenAll);
 chrome.runtime.onInstalled.addListener(listenAll);
+chrome.storage.onChanged.addListener((changes) => { if (changes.bridgeKey) listenAll(); });   // a key was given (see key.js): be heard at once
 listenAll();
 
 // Sync when you log in: landing on a site's logged-in pages is the cue to read it, unless it was
@@ -338,6 +364,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (rejected[key]) { delete rejected[key]; await chrome.storage.local.set({ rejected }); }
   const [{ autoSync = true }, { cool = {} }] = await Promise.all([chrome.storage.local.get('autoSync'), chrome.storage.session.get('cool')]);
   if (!autoSync || busy.has(key) || Date.now() - (cool[key] ?? 0) < 15 * 60_000) return;
+  trace(`${key}: logged-in page in tab ${tabId}, reading it`);
   refreshOne(site);
 });
 

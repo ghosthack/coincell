@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PUBLIC_DIR, DEMO, ROOT, dataPath } from './paths.js';
 import { getAccounts, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports } from './db.js';
-import { poll, command, extension, active, progressBy, setProgress, nextRun, offerCode, takeCode } from './bridge.js';
+import { poll, command, extension, active, progressBy, setProgress, nextRun, offerCode, takeCode, trace, tracing, fromOurExtension } from './bridge.js';
 import { compareWithLastTime } from './checks.js';
 import { BANKS } from './banks/index.js';
 import { runSync, state } from './sync.js';
@@ -104,7 +104,9 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- the bridge (see bridge.js) ----
     if (url.pathname.startsWith('/ext/') && req.headers['x-coincell'] !== '1') return json(res, 403, { error: 'Forbidden' });   // pages cannot send this header
-    if (route === 'GET /ext/poll') return poll(res, url.searchParams.get('sites')?.split(',').filter(Boolean), url.searchParams.get('signin')?.split(',').filter(Boolean), url.searchParams.get('v'), (cmd) => json(res, 200, { ...cmd, want: extensionOnDisk() }));
+    if (url.pathname.startsWith('/ext/') && !fromOurExtension(req)) { trace(`turned away ${route}: an extension without this coincell's key`); return json(res, 403, { error: 'This coincell talks only to the extension given its key' }); }
+    if (route === 'GET /ext/poll') return poll(res, url.searchParams.get('sites')?.split(',').filter(Boolean), url.searchParams.get('signin')?.split(',').filter(Boolean), url.searchParams.get('v'), (cmd) => json(res, 200, { ...cmd, want: extensionOnDisk(), trace: tracing }));
+    if (route === 'POST /ext/trace') { const { line } = await readBody(req); trace(`  extension: ${String(line ?? '').slice(0, 500)}`); return json(res, 200, { ok: true }); }
     if (route === 'POST /ext/progress') {
       const { site, state: s, message, warnings } = await readBody(req);
       if (BANKS.some((b) => b.id === site)) setProgress(site, s, message, warnings);
