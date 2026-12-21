@@ -208,8 +208,8 @@ async function load() {
   window.drawCards(accounts, overview.cardColors, overview.cardNetworks);
 
   table($('accounts'), [
-    { label: 'Account', get: (r) => r.name },
     { label: 'Institution', get: (r) => named(r.bank, r.bank_name), cls: 'muted' },
+    { label: 'Account', get: (r) => r.name },
     { label: 'Number', get: (r) => (r.mask ? `••${r.mask}` : ''), cls: 'muted' },
     { label: 'Type', get: (r) => TYPE[r.type] ?? r.type, cls: 'muted' },
     { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
@@ -218,8 +218,8 @@ async function load() {
 
   const due = accounts.filter((a) => a.due_amount > 0 && a.due_date).sort((x, y) => x.due_date.localeCompare(y.due_date));
   table($('payments'), [
-    { label: 'Account', get: (r) => `${r.name} ••${r.mask ?? ''}` },
     { label: 'Institution', get: (r) => named(r.bank, r.bank_name), cls: 'muted' },
+    { label: 'Account', get: (r) => `${r.name} ••${r.mask ?? ''}` },
     { label: 'Due', get: (r) => { const d = daysUntil(r.due_date); return `${fmtDate(r.due_date, { month: 'short', day: 'numeric' })} (${d < 0 ? `${-d} days overdue` : d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`})`; } },
     { label: 'Amount to pay', num: true, title: 'The percentage is the share of your cash on hand', get: (r) => withShare(money(r.due_amount), r.due_amount, b.cash) },
     { label: 'Total owed', num: true, title: 'The percentage is the share of everything you owe', get: (r) => withShare(money(-r.balance), r.balance, owed), cls: 'muted' },
