@@ -99,7 +99,7 @@ async function readByCapture(tab, site, log) {
       if (step.reload) await chrome.tabs.reload(tab.id);   // a change after the # alone does not load the page afresh
       const patterns = step.waitFor.map((r) => r.source), deadline = Date.now() + (step.timeout ?? 40_000);
       const started = Date.now();
-      let onLoginPage = 0, formSeen = 0, timedOut = false, asked = false;
+      let onLoginPage = 0, formSeen = 0, timedOut = false, asked = false, lastLook = Date.now();
       for (;;) {
         await sleep(400);
         const now = await chrome.tabs.get(tab.id);
@@ -113,6 +113,13 @@ async function readByCapture(tab, site, log) {
         if (step.byHand && Date.now() - started > 12_000) {
           if (!asked) { asked = true; await say(site, 'needs-login', `Sign in to ${site.name} in the tab that is open; it will be read as soon as you are in`); }
           if (Date.now() - started > step.byHand) throw new Error(LOGIN_FIRST);
+          // You may sign in in another tab instead. The cookies are shared, so a fresh load of this one
+          // shows it: look again every 15 s, but never while something is typed or the cursor is in a box here.
+          if (Date.now() - lastLook > 15_000) {
+            lastLook = Date.now();
+            const untouched = await inPage(tab.id, () => ![...document.querySelectorAll('input')].some((i) => i.value || i === document.activeElement)).catch(() => false);
+            if (untouched) { trace(`${site.id}: looking again, in case you signed in in another tab`); await chrome.tabs.reload(tab.id); }
+          }
           await sleep(1000); continue;
         }
         // No data after ten seconds, and a sign-in form on the page: you are logged out, whatever the

@@ -17,7 +17,7 @@ import { bridgeLog, extensionKey, giveKey } from './bridge-log.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-ext-'));
-const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data') };
+const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data'), COINCELL_ORCHARD_AUTOLOGIN: '1' };   // Orchard's page signs itself in after 2 s, as you would
 const fail = (msg) => { console.error(`FAIL ${msg}`); process.exitCode = 1; };
 
 const demo = spawn('node', ['scripts/demo.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -87,7 +87,7 @@ try {
   await until('earlier syncs to settle', (s) => !s.active, 60_000); await new Promise((r) => setTimeout(r, 1500));
   const tabsBefore = context.pages().length;
   await dash('/api/refresh', { bank: 'all' });
-  let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress));
+  let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress), 180_000);   // twelve sites one after another: about 90 s, so the default is too tight
   console.log('refresh all ->', states(st));
   if (st.institutions.filter((i) => i.readBy === 'extension').length !== 12 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all twelve sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
@@ -165,6 +165,10 @@ try {
   for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow', 'vesper']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);
+  // Orchard (as Apple) is never signed in to by coincell: it waits on the page while you sign in, which its page plays here after 2 s.
+  if (one(st, 'orchard').progress.state !== 'done') fail(`orchard should be read once you sign in on its page: ${one(st, 'orchard').progress.message}`);
+  else console.log('by hand     -> orchard waited while its page was signed in to, then was read by itself');
+  if (fs.existsSync(path.join(env.COINCELL_DATA, 'logins.json')) && /orchard/.test(fs.readFileSync(path.join(env.COINCELL_DATA, 'logins.json'), 'utf8'))) fail('orchard must never have a saved login');
 
   const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
   if (!/after choosing email/.test(notes('juniper'))) fail('Juniper offers an email among its rows; coincell should have chosen it'); else console.log('rows        -> juniper was asked for the email, and the code was read from the inbox');

@@ -65,6 +65,14 @@ try {
   await page.fill('#account', 'demo'); await page.fill('#password', 'orchard-demo'); await page.click('#sign-in');
   byHand = await until((s) => ['done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
   check(one(byHand, 'orchard').progress?.state === 'done', `orchard: read by itself once you were in: ${one(byHand, 'orchard').progress?.message}`);
+  // Signed in in another tab of your own instead: coincell's tab must look again by itself and read it.
+  const mine = await context.newPage(); await mine.goto('http://localhost:4710/logout');
+  await dash('/api/refresh', { bank: 'orchard' });
+  byHand = await until((s) => ['needs-login', 'done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
+  check(one(byHand, 'orchard').progress?.state === 'needs-login', `orchard: asked again after you logged out (${one(byHand, 'orchard').progress?.message})`);
+  await mine.fill('#account', 'demo'); await mine.fill('#password', 'orchard-demo'); await mine.click('#sign-in'); await mine.waitForSelector('.card-balance');
+  byHand = await until((s) => ['done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
+  check(one(byHand, 'orchard').progress?.state === 'done', `orchard: read by itself once you signed in in another tab: ${one(byHand, 'orchard').progress?.message}`);
   check(byHand.institutions.every((i) => ['juniper', 'pinecrest', 'orchard'].includes(i.id) || (!i.progress && !i.last)), 'no other institution was touched');
 } finally {
   await context.close();
