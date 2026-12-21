@@ -51,6 +51,9 @@ try {
   await p.evaluate(() => localStorage.setItem('figures', 'shares')); await p.reload(); await key('net').waitFor(); await shot('nw-mortgage-percent');
   const shares = await top();
   check('without amounts, the scale is the change in percent', shares.every((t) => /%$/.test(t)) && new Set(shares).size === shares.length && shares.some((t) => t.startsWith('−')), shares);
+  const acc = await p.locator('#accounts table').evaluate((t) => [[...t.querySelectorAll('th')].map((h) => h.textContent).join(), t.querySelectorAll('tbody tr').length, [...t.querySelectorAll('tbody tr')].every((r) => r.children.length === t.querySelectorAll('th').length), t.querySelector('tbody tr td:nth-child(2)')?.textContent]);
+  check('accounts: the institution is a column, one row per account', acc[0].startsWith('Account,Institution,') && acc[2] && acc[1] > 1 && !!acc[3], acc);
+  if (process.argv[2]) await p.locator('#accounts').screenshot({ path: process.argv[2] + '/accounts.png' });
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');

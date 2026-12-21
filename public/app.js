@@ -47,9 +47,7 @@ function table(target, columns, rows, emptyText) {
   target.replaceChildren();
   if (!rows.length) return target.append(el('div', { class: 'empty' }, emptyText));
   const head = el('tr', {}, ...columns.map((c) => el('th', { class: c.num ? 'num' : null, title: c.title ?? null }, c.label)));
-  const body = rows.map((r) => r.group
-    ? el('tr', { class: 'group' }, el('td', { colspan: columns.length }, r.group))
-    : el('tr', {}, ...columns.map((c) => el('td', { class: [c.num && 'num', c.cls].filter(Boolean).join(' ') || null }, ...[c.get(r)].flat()))));
+  const body = rows.map((r) => el('tr', {}, ...columns.map((c) => el('td', { class: [c.num && 'num', c.cls].filter(Boolean).join(' ') || null }, ...[c.get(r)].flat()))));
   target.append(el('table', {}, el('thead', {}, head), el('tbody', {}, ...body)));
 }
 
@@ -203,18 +201,14 @@ async function load() {
   drawAllocation(b);
   window.drawCards(accounts, overview.cardColors, overview.cardNetworks);
 
-  const grouped = [];
-  for (const a of accounts) {
-    if (grouped.at(-1)?.bank !== a.bank) grouped.push({ group: a.bank_name, bank: a.bank });
-    grouped.push(a);
-  }
   table($('accounts'), [
     { label: 'Account', get: (r) => r.name },
+    { label: 'Institution', get: (r) => r.bank_name, cls: 'muted' },
     { label: 'Number', get: (r) => (r.mask ? `••${r.mask}` : ''), cls: 'muted' },
     { label: 'Type', get: (r) => TYPE[r.type] ?? r.type, cls: 'muted' },
     { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
     { label: 'Balance', num: true, title: 'The percentage is the share of everything you own, or, for a debt, of everything you owe', get: (r) => withShare(money(r.balance), r.balance, r.balance >= 0 ? owned : owed) },
-  ], grouped, 'No accounts yet.');
+  ], accounts, 'No accounts yet.');
 
   const due = accounts.filter((a) => a.due_amount > 0 && a.due_date).sort((x, y) => x.due_date.localeCompare(y.due_date));
   table($('payments'), [
