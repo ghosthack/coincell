@@ -14,22 +14,20 @@ import paypal from './paypal.js';
 import coinbase from './coinbase.js';
 import venmo from './venmo.js';
 import etoro from './etoro.js';
-import harborline from './demo/harborline.js';
-import kestrel from './demo/kestrel.js';
-import copperleaf from './demo/copperleaf.js';
-import meridian from './demo/meridian.js';
-import lakeshore from './demo/lakeshore.js';
-import pinecrest from './demo/pinecrest.js';
-import juniper from './demo/juniper.js';
-import orchard from './demo/orchard.js';
-import sierra from './demo/sierra.js';
-import willow from './demo/willow.js';
-import marlow from './demo/marlow.js';
 import tidepool from './demo/tidepool.js';
-import vesper from './demo/vesper.js';
 import alder from './demo/alder.js';
+import { readByExtension } from './extension.js';
 
-// Your real institutions. Copy mybank.js for each one, fill it in, import it and add it here.
+// The made-up institutions the extension reads, as it reads the real ones (see extension/sites.js).
+const demoSite = (id, name, port) => readByExtension(id, name, `localhost:${port}`);
+const harborline = demoSite('harborline', 'Harborline Bank', 4701), kestrel = demoSite('kestrel', 'Kestrel Card', 4702),
+  copperleaf = demoSite('copperleaf', 'Copperleaf Card', 4703), meridian = demoSite('meridian', 'Meridian Wealth', 4704),
+  lakeshore = demoSite('lakeshore', 'Lakeshore Home Loans', 4705), pinecrest = demoSite('pinecrest', 'Pinecrest Savings', 4708),
+  juniper = demoSite('juniper', 'Juniper Miles Card', 4709), orchard = demoSite('orchard', 'Orchard Card', 4710),
+  sierra = demoSite('sierra', 'Sierra Card', 4711), willow = demoSite('willow', 'Willow Store Card', 4712),
+  marlow = demoSite('marlow', 'Marlow Pay', 4713), vesper = demoSite('vesper', 'Vesper Pay', 4715);
+
+// Your real institutions. To add one, follow the steps in mybank.js.
 const REAL = [fidelity, chase, ally, citi, capitalone, barclays, amex, target, paypal, venmo, coinbase, etoro, newrez, apple, manual];   // Apple last: it may wait for you to sign in
 
 // The made-up institutions served by fakebanks/, used only in demo mode.

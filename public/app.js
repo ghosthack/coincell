@@ -293,7 +293,7 @@ function drawAllocation(b) {
 // Each institution is read the way it can be: through the browser extension in your own Chrome,
 // or directly by coincell. This shows where each one stands and lets you ask for a refresh.
 const post = (path, body) => api(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) });
-const READ_BY = { extension: 'Your Chrome, via the extension', browser: 'A browser coincell opens', file: 'A file on this computer' };
+const READ_BY = { extension: 'Your Chrome, via the extension', file: 'A file on this computer' };
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 let lastSeenImport = null;   // null until the first look, so the first look does not count as a change
 

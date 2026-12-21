@@ -7,7 +7,7 @@ import path from 'node:path';
 import { ROOT, DEMO, today } from '../paths.js';
 
 export default {
-  id: 'manual', name: 'Entered by hand', needsBrowser: false,
+  id: 'manual', name: 'Entered by hand',
   async sync({ log }) {
     const file = DEMO ? path.join(ROOT, 'fakebanks', 'manual-assets.json') : path.join(ROOT, 'manual-assets.json');
     if (!fs.existsSync(file)) return { accounts: [] };

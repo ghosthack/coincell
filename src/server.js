@@ -68,7 +68,7 @@ const server = http.createServer(async (req, res) => {
           accounts: accounts.map((a) => ({ ...a, bank_name: names[a.bank] ?? a.bank })),
           netWorth: accounts.reduce((s, a) => s + a.balance, 0),
           breakdown: { cash: accounts.reduce((s, a) => s + a.cash_part, 0), investments: sum('investment') - accounts.reduce((s, a) => s + (a.type === 'investment' ? a.cash_part : 0), 0), retirement: sum('retirement'), property: sum('property'), cards: sum('credit'), loans: sum('loan') },
-          banks: BANKS.map(({ id, name, needsBrowser }) => ({ id, name, needsBrowser })),
+          banks: BANKS.map(({ id, name }) => ({ id, name })),
           sync: state,
           demo: DEMO,
           history: getHistoryNote(),
@@ -169,7 +169,7 @@ const server = http.createServer(async (req, res) => {
       const { asOf, last } = getImports(), ext = extension();
       return json(res, 200, { extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
         institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), usesKey: Boolean(b.usesKey), keyForm: b.keyForm, loginSavedAt: b.usesKey || ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
-          readBy: ext.sites.includes(b.id) || b.viaExtension ? 'extension' : b.needsBrowser ? 'browser' : 'file' })) });
+          readBy: ext.sites.includes(b.id) || b.viaExtension ? 'extension' : 'file' })) });
     }
     if (route === 'POST /api/retry') {   // let a saved login be tried again after it was refused or tried too often
       const { bank } = await readBody(req);

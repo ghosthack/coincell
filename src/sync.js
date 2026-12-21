@@ -6,22 +6,10 @@ import { saveSnapshot, linkTransfers, recordImport } from './db.js';
 export const state = { running: false, bank: null, startedAt: null, log: [], last: null };
 
 async function syncOne(bank, log) {
-  let context;
-  try {
-    const ctx = { log };
-    if (bank.needsBrowser) {
-      const { openBrowser } = await import('./browser.js');
-      context = await openBrowser(bank.id);
-      ctx.context = context;
-      ctx.page = context.pages()[0] ?? await context.newPage();
-    }
-    const result = await bank.sync(ctx);
-    const snaps = Array.isArray(result) ? result : [result];
-    for (const s of snaps) saveSnapshot(bank.id, s);
-    return snaps.at(-1)?.accounts?.length ?? 0;
-  } finally {
-    await context?.close().catch(() => {});
-  }
+  const result = await bank.sync({ log });
+  const snaps = Array.isArray(result) ? result : [result];
+  for (const s of snaps) saveSnapshot(bank.id, s);
+  return snaps.at(-1)?.accounts?.length ?? 0;
 }
 
 /** Sync one institution, or every registered one in turn with bankId "all". */

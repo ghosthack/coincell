@@ -4,7 +4,7 @@ import { parseKeyFile, checkKey, readCoinbase } from '../../coinbase.js';
 
 const BASE = 'http://localhost:4714';
 export default {
-  id: 'tidepool', name: 'Tidepool Exchange', needsBrowser: false, usesKey: true,
+  id: 'tidepool', name: 'Tidepool Exchange', usesKey: true,
   async readKey(text) { const login = parseKeyFile(text); await checkKey(login, BASE); return login; },
   async sync({ log }) {
     const login = getLogin('tidepool');

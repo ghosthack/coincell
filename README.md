@@ -2,13 +2,13 @@
 
 <h1 align="center">coincell</h1>
 
-A local dashboard for your own money. It logs in to each of your banks, cards, brokers and lenders with a
-real browser, reads balances, holdings and transactions, and shows them together: net worth over time, cash
+A local dashboard for your own money. A Chrome extension reads balances, holdings and transactions from each of
+your banks, cards, brokers and lenders while you are logged in to them, and coincell shows them together: net worth over time, cash
 flow, upcoming payments, and an Insights tab with suggestions and charts. Everything stays on your machine.
 
 It has two modes that never share data:
 
-- **Demo** (`npm run demo`): five made-up institutions in `fakebanks/`, so the whole thing can be run and
+- **Demo** (`npm run demo`): made-up institutions in `fakebanks/`, so the whole thing can be run and
   tested end to end without real accounts. Data lives in `.data-demo/`, dashboard on port 4690.
 - **Real** (`npm start`): your own institutions, added one at a time from the template. Data lives in
   `.data/`, dashboard on port 4680. It starts empty.
@@ -25,18 +25,20 @@ It has two modes that never share data:
 
 ```sh
 npm install
-npx playwright install chromium   # only if Google Chrome is not installed
-npm run demo                      # http://localhost:4690, then press "Sync now"
+npm run demo                      # http://localhost:4690
 ```
+
+Then load the browser extension (see [Browser extension](#browser-extension)) and press **Refresh all** on the
+dashboard. The tests below drive a browser of their own: run `npx playwright install chromium` once first.
 
 - `npm run demo`: start the made-up institutions (ports 4701-4705 and 4708-4716, a demo inbox on 4706, and the mortgage servicer's second site on 4707) and the demo dashboard together.
   Harborline Bank (checking + savings), Kestrel Card, Copperleaf Card, Meridian Wealth (brokerage, Roth IRA, 401(k))
-  Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card, Marlow Pay (a wallet's card), Tidepool Exchange and Alder Invest (read with a key), Vesper Pay (a payment app) and Orchard Card (with savings). Their logins are filled in automatically.
-- `npm run demo:sync`: sync every demo institution from the command line (same as the "Sync now" button).
+  Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card, Marlow Pay (a wallet's card), Tidepool Exchange and Alder Invest (read with a key), Vesper Pay (a payment app) and Orchard Card (with savings). Their logins are shown on their own sign-in pages.
+- `npm run demo:sync`: read the demo institutions that need no extension (those read with a key, and the values entered by hand) from the command line.
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.
-- `npm run demo:verify`: after a sync, compare what was scraped with what the fake institutions really hold.
+- `npm run demo:verify`: after **Refresh all**, compare what was scraped with what the fake institutions really hold.
 - `npm run demo:test-apple`: check how Apple's answers are turned into accounts.
 - `npm run demo:test-target`: the same for the Target card's answers.
 - `npm run demo:test-paypal`: the same for the answers about PayPal's card.
@@ -48,8 +50,7 @@ npm run demo                      # http://localhost:4690, then press "Sync now"
 - `npm run demo:test-signin`: the hardest sign-ins only, in about a minute.
 - `npm run demo:test-extension`: test the browser extension end to end against the fake institutions.
 - `npm start`: the dashboard for your real institutions.
-- `npm run sync -- all`: sync every real institution from the command line, or name one.
-- `npm run record -- <login url>`: log in by hand and click around; writes the shape of every JSON call the bank's site makes (values redacted) to `.data/recordings/`. Use it to write an adapter.
+- `npm run sync -- all`: from the command line, read every real institution that needs no extension (Coinbase, eToro, the values entered by hand), or name one.
 
 ### From another device on your network
 
@@ -61,8 +62,8 @@ connection is plain HTTP, so use this only on a network you trust.
 
 ## Browser extension
 
-Some institutions refuse automated browsers. The extension in `extension/` works from your everyday Chrome
-instead: you log in to a site yourself, press the coincell button, and it collects your balances, holdings and
+The extension in `extension/` is how coincell reads your institutions. It works from your everyday Chrome:
+you log in to a site yourself, press the coincell button, and it collects your balances, holdings and
 activity from that site and hands them to coincell on the same computer. Nothing leaves your machine.
 
 1. Open `chrome://extensions`, switch on **Developer mode**, press **Load unpacked** and choose the `extension` folder.
@@ -132,19 +133,18 @@ create it; it is git-ignored because it is about you.
 
 ## Adding a bank
 
-Copy `src/banks/mybank.js`, fill in the TODOs, and add it to the `REAL` list in `src/banks/index.js`. An adapter returns
+Record the site with the extension, write its script in `extension/sites/` and list it in `extension/sites.js`,
+then copy `src/banks/mybank.js` and add the copy to the `REAL` list in `src/banks/index.js`. `mybank.js` spells
+out each step. A script returns
 `{ accounts: [{ id, name, type, balance, holdings?, transactions?, history?, dueAmount?, dueDate? }] }`;
-debts are negative balances and money going out is a negative amount. The demo adapters in `src/banks/demo/`
-show four techniques: page scraping, listening to the site's JSON, CSV export, and calling the site's API.
-
-Browser automation may be against an institution's terms of use, and some block automated browsers. Check before relying on it.
+debts are negative balances and money going out is a negative amount. The demo scripts in `extension/sites/demo/`
+show the simplest cases: reading the pages, asking the site's data service, and downloading a CSV export.
 
 ## Where things live
 
-- `.data/coincell.sqlite`: all synced data. `.data/profiles/`: the browser profile per bank (session cookies).
-  Both stay on this machine and are git-ignored. Treat `.data/` like a password file.
+- `.data/coincell.sqlite`: all synced data. It stays on this machine and is git-ignored. Treat `.data/` like a password file.
 - `.data-demo/`: the same for demo mode. Safe to delete at any time.
-- You type your password and 2FA codes into the bank's own page in a visible browser window. The app never reads or stores them.
+- You sign in on the bank's own page in your own Chrome. A login you choose to save is kept in the macOS Keychain, never in this folder.
 - The server listens on 127.0.0.1 only.
 
 ## Icon

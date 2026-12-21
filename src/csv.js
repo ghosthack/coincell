@@ -24,3 +24,16 @@ export function parseCsv(text, headerHas) {
   const head = rows[at].map((h) => h.trim());
   return rows.slice(at + 1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
 }
+
+/** "$1,234.56", "(1,234.56)", "-$12.00", "$-12.00", "+$3.10", "1 234,56 CR" -> number */
+export function parseMoney(text) {
+  if (typeof text === 'number') return text;
+  const s = String(text ?? '').trim();
+  if (!s) return null;
+  const negative = /^\(.*\)$/.test(s) || /^[^\d]*[-−–]/.test(s) || /[-−–]$/.test(s) || /\bDR\b/i.test(s); // "-$5", "$-5", "(5)", "5-"
+  let digits = s.replace(/[^\d.,]/g, '');
+  if (/,\d{2}$/.test(digits) && !/\.\d{2}$/.test(digits)) digits = digits.replace(/\./g, '').replace(',', '.');
+  else digits = digits.replace(/,/g, '');
+  const n = Number(digits);
+  return Number.isFinite(n) && digits ? (negative ? -n : n) : null;
+}

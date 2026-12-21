@@ -8,8 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT } from '../paths.js';
-import { parseMoney } from '../browser.js';
-import { parseCsv } from '../csv.js';
+import { parseCsv, parseMoney } from '../csv.js';
 import { mdyToIso } from '../history.js';
 
 const folders = () => (process.env.COINCELL_IMPORTS ? [process.env.COINCELL_IMPORTS] : [path.join(ROOT, 'imports'), path.join(os.homedir(), 'Downloads')]);
@@ -43,7 +42,7 @@ const RETIREMENT = /\bIRA\b|ROTH|ROLLOVER|401|403|457|PENSION|\bSEP\b|RETIREMENT
 const isCash = (symbol, description) => /\*\*$/.test(symbol) || /^(CORE|CASH)\b|MONEY MARKET|HELD IN (MONEY MARKET|FCASH)/i.test(description);
 
 export default {
-  id: 'fidelity', name: 'Fidelity', needsBrowser: false,
+  id: 'fidelity', name: 'Fidelity',
   viaExtension: true,   // normally fed by the browser extension; this file import is the fallback, run by name
   async sync({ log }) {
     const positionsFile = newest(/^Portfolio_Positions.*\.csv$/i);
