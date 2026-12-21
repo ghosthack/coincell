@@ -45,8 +45,8 @@ const s = (tag, attrs, ...children) => el(tag, { ...attrs, svg: true }, ...child
 
 // An institution's name with its own icon before it, or its first letter where it has sent none yet.
 let favicons = {};
-const named = (bank, name) => [favicons[bank] ? el('img', { class: 'fav', src: `/api/favicon?bank=${encodeURIComponent(bank)}&v=${favicons[bank]}`, alt: '' })
-  : el('span', { class: 'fav', 'aria-hidden': 'true' }, String(name ?? '?').trim()[0]?.toUpperCase() ?? '?'), name];
+const named = (bank, name) => [el('span', { class: 'inst' }, favicons[bank] ? el('img', { class: 'fav', src: `/api/favicon?bank=${encodeURIComponent(bank)}&v=${favicons[bank]}`, alt: '' })
+  : el('span', { class: 'fav', 'aria-hidden': 'true' }, String(name ?? '?').trim()[0]?.toUpperCase() ?? '?'), name)];
 
 function table(target, columns, rows, emptyText) {
   target.replaceChildren();

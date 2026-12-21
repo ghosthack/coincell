@@ -73,7 +73,8 @@
   tr:last-child td { border-bottom: 0; }
   td.wrap { white-space: normal; }
   .num { text-align: right; }
-  .fav { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px; border-radius: 4px; object-fit: contain;
+  .inst { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }   /* the icon centred on the name beside it */
+  .fav { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; object-fit: contain; line-height: 1;
     background: var(--grid); color: var(--text-secondary); font-size: 10px; font-weight: 700; } img.fav { background: none; }
   .muted { color: var(--text-muted); }
   .empty { color: var(--text-muted); padding: 28px 0; text-align: center; }
