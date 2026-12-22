@@ -1,9 +1,10 @@
-// Three hard sign-ins, on their own (a minute, where the full extension test takes five):
+// Four hard sign-ins, on their own (about four minutes):
 //   Juniper shows its sign-in in a frame on the account page, so the address never says whether you
 //   are in, and takes its emailed code in eight boxes of one digit. (Chase does both.)
 //   Pinecrest offers no email; its approval takes a while and is called off if the page is left. (Capital One.)
 //   Orchard is signed in to by hand, on a page whose address never changes: coincell must wait there
 //   and read it once you are in, with nothing more pressed. (Apple Card.)
+//   Vesper remembers the email and takes no notice of a password that was not typed. (Venmo.)
 // They are asked for one by one, as with the dashboard's Refresh buttons, so nothing else may be read.
 // Run with: npm run demo:test-signin   (the demo must not already be running)
 import { spawn } from 'node:child_process';
@@ -73,7 +74,29 @@ try {
   await mine.fill('#account', 'demo'); await mine.fill('#password', 'orchard-demo'); await mine.click('#sign-in'); await mine.waitForSelector('.card-balance');
   byHand = await until((s) => ['done', 'failed'].includes(one(s, 'orchard').progress?.state), 40_000);
   check(one(byHand, 'orchard').progress?.state === 'done', `orchard: read by itself once you signed in in another tab: ${one(byHand, 'orchard').progress?.message}`);
-  check(byHand.institutions.every((i) => ['juniper', 'pinecrest', 'orchard'].includes(i.id) || (!i.progress && !i.last)), 'no other institution was touched');
+
+  // Vesper: the password shows in its box, but the page sends nothing until it is typed key by key.
+  await dash('/api/logins', { site: 'vesper', username: 'demo', password: 'vesper-demo' });
+  const vesperIs = (value) => context.addCookies([{ name: 'vesper', value, url: 'http://localhost:4715' }]);
+  const vesper = async (states, ms) => one(await until((s) => states.includes(one(s, 'vesper').progress?.state), ms), 'vesper').progress;
+  const refused = () => context.serviceWorkers()[0].evaluate(async () => Object.keys((await chrome.storage.local.get('rejected')).rejected ?? {}));
+  await vesperIs('deaf');
+  await dash('/api/refresh', { bank: 'vesper' });
+  const deaf = await vesper(['needs-login', 'needs-code', 'done', 'failed'], 60_000);
+  check(deaf?.state === 'needs-login' && /never sent it/.test(deaf.message), `vesper: a page that takes no notice is reported as that (${deaf?.message})`);
+  check(!(await refused()).some((k) => /vesper/.test(k)), 'vesper: and the saved login is not marked as refused, as it was never tried');
+  await vesperIs('remembered');
+  await dash('/api/refresh', { bank: 'vesper' });
+  await until((s) => ['queued', 'working'].includes(one(s, 'vesper').progress?.state), 10_000);
+  const asksCode = await vesper(['needs-code', 'needs-login', 'failed'], 60_000);
+  check(asksCode?.state === 'needs-code', `vesper: typed key by key, the password is taken (${asksCode?.message})`);
+  const vesperPage = context.pages().find((pg) => /localhost:4715\/signin#\/authflow\/verify/.test(pg.url()));
+  if (vesperPage) await dash('/api/code', { site: 'vesper', code: await vesperPage.locator('#demo-code').innerText() });
+  const inNow = await vesper(['done', 'needs-login', 'failed'], 60_000);
+  check(inNow?.state === 'done', `vesper: signed in to and read (${inNow?.message})`);
+  console.log(`     vesper steps: ${notes('vesper').map((n) => n.slice(0, 60)).join(' > ')}`);
+  byHand = await dash('/api/status');
+  check(byHand.institutions.every((i) => ['juniper', 'pinecrest', 'orchard', 'vesper'].includes(i.id) || (!i.progress && !i.last)), 'no other institution was touched');
 } finally {
   await context.close();
   demo.kill();

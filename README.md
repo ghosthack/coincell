@@ -49,7 +49,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:test-venmo`: check how Venmo's monthly files are turned into an account.
 - `npm run demo:test-recorder`: check that the recorder keeps nothing of a password or a code.
 - `npm run demo:test-cards`: check the credit card grid and its colors.
-- `npm run demo:test-signin`: the hardest sign-ins only, in about a minute.
+- `npm run demo:test-signin`: the hardest sign-ins only, in about four minutes.
 - `npm run demo:test-extension`: test the browser extension end to end against the fake institutions.
 - `npm start`: the dashboard for your real institutions.
 - `npm run sync -- all`: from the command line, read every real institution that needs no extension (Coinbase, eToro, the values entered by hand), or name one.

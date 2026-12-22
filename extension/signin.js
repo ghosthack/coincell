@@ -61,6 +61,9 @@ function onPage(step, data) {
       buttons: buttons(document).slice(0, 15).map((b) => mask(label(b))),
       nextButton: (() => { const b = Q('button, [role=button]').find((x) => /^next/i.test(label(x))); return b ? `${tagOf(b)} disabled=${b.disabled} aria-disabled=${b.getAttribute('aria-disabled')} type=${b.type}` : null; })(),
       alerts: Q('[role=alert], .error, [aria-live=assertive]').filter(shown2).map((e) => mask(e.textContent)).filter(Boolean).slice(0, 4),
+      // Anything that reads like a refusal, whatever it is made of, and whether a "prove you are a person" check is showing.
+      complaints: Q('*').filter((e) => !e.matches('script, style') && !e.children.length && shown2(e) && /incorrect|not? match|wrong|invalid|try again|unable to|couldn.?t|can.?t (log|sign)/i.test(e.textContent)).map((e) => mask(e.textContent)).slice(0, 4),
+      puzzle: Q('[id*="captcha" i], [class*="captcha" i], iframe[src*="captcha" i]').some(shown2),
       links: Q('a').filter(shown2).slice(0, 15).map((a) => mask(a.textContent)).filter(Boolean),
       texts: texts.map(mask),
     };
@@ -169,7 +172,7 @@ function onPage(step, data) {
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const send = (el) => {
+  const send = (el, hard) => {   // hard: press it as a finger would, not only click it
     el.blur();
     // The button that says what it does comes first; failing that, the form's own submit button, but never
     // one of the helpers that sit beside a password field (show, forgot, passwordless, register).
@@ -177,18 +180,27 @@ function onPage(step, data) {
     const named = buttons(el.form ?? document).find((b) => !helper(b) && /^(sign|log) ?(in|on)\b|^continue|^next|^submit|^verify|^confirm/i.test(label(b)));
     const inForm = el.form ? buttons(el.form).filter((b) => b.type === 'submit' && !helper(b)) : [];
     const button = named ?? inForm[0];
-    if (button) button.click(); else el.form?.requestSubmit();
+    if (button) (hard ? press : (b) => b.click())(button); else el.form?.requestSubmit();
     return Boolean(button);
   };
   if (step === 'user' && user) { put(user, data.username); if (!user.value) keyed(user, data.username); else nudge(user); send(user); }
+  // Has the page sent the password off since `after`? Told from the requests it made (their addresses
+  // only). The browser stops listing requests at some number; past that there is no telling.
+  if (step === 'sent') {
+    const all = performance.getEntriesByType('resource');
+    return { sent: all.some((r) => r.startTime >= data.after && new RegExp(data.sends).test(new URL(r.name).pathname)), unsure: all.length >= 250 };
+  }
+  if (step === 'password-keys' && pass) { keyed(pass, data.password); return { filled: Boolean(pass.value) }; }
+  if (step === 'password-send' && pass) return { after: performance.now(), button: send(pass, true) };
   if (step === 'password' && pass) {
+    const after = performance.now();
     // The username gets the same add-and-remove treatment as the password: some forms only take in a field that saw keys pressed.
     // `trace` says, step by step, whether each field held something (never what), for working out a form that drops a value.
     const trace = [`user field ${user ? `#${user.id.replace(/\d/g, '9')}` : 'not found'}`], held = (tag) => trace.push(`${tag}: user ${user ? Boolean(user.value) : '-'}, password ${Boolean(pass.value)}`);
     if (data.keyed) {   // a site marked as wanting every field key by key
       if (user) { keyed(user, data.username); held('user keyed'); }
       keyed(pass, data.password); held('password keyed'); send(pass); held('sent');
-      return { done: true, trace };
+      return { done: true, trace, after };
     }
     if (user && user.value !== data.username) {
       put(user, data.username); held('user set');
@@ -196,7 +208,7 @@ function onPage(step, data) {
       else if (data.nudge) { nudge(user); held('user nudged'); }
     }
     put(pass, data.password); held('password set'); if (data.nudge) { nudge(pass); held('password nudged'); } send(pass); held('sent');
-    return { done: true, trace };
+    return { done: true, trace, after };
   }
   if (step === 'code' && code) {
     tickRemember();
@@ -325,6 +337,14 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
   const acted = new Set();
   const { codes = {} } = await chrome.storage.session.get('codes');
   const old = new Set(codes[key] ?? []);   // codes that must not be entered (see awaitCode)
+  // For a site that says which request carries the password (`sends`): true once it was made, false if it
+  // plainly was not, null where that cannot be told. A password never sent was never tried.
+  let sentAfter = null;
+  const passwordSent = async () => {
+    if (!site.sends || sentAfter == null) return null;
+    const r = (await run('sent', { sends: site.sends.source, after: sentAfter }).catch(() => []))[0]?.result;
+    return !r ? null : r.sent ? true : r.unsure ? null : false;
+  };
   let looked = false, secondCode = false;
   let since = Date.now(), quiet = 0, calm = 0, shown = false, wentHome = false, awaitingTap = false, away = 0, patience = 20;   // patience: how many looks (0.7 s apart) a page with nothing to fill in is given
   for (const end = Date.now() + 9 * 60_000; Date.now() < end;) {
@@ -361,6 +381,7 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
     if (acted.has(has)) {   // answered this already, and the site is asking again
       lastNoted = ''; await note(`${has} again, after answering it`);
       if (has === 'code' && !secondCode) { secondCode = true; acted.delete(has); continue; }   // a wrong code: a newer one may still come, so wait once more
+      if (has === 'password' && (await passwordSent()) === false) return { ok: false, message: 'The sign-in page did not take the saved login: it was filled in, but the page never sent it. Log in yourself; it will be read as soon as you are in.' };
       if (has === 'password') { await chrome.storage.local.set({ rejected: { ...rejected, [key]: mark } }); return { ok: false, message: 'The site did not let the saved login through. It will not be tried again until you save it anew, or log in yourself.' }; }
       return { ok: false, message: has === 'code' ? 'The site did not accept the emailed code. Enter it yourself.' : UNKNOWN };
     }
@@ -373,7 +394,19 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
       if (recent.length >= 3 && site.target === 'real') return { ok: false, message: 'The saved login has been tried three times in the last hour, so it is being left alone for now. Log in yourself, or try again later.' };
       await chrome.storage.local.set({ tries: { ...tries, [key]: [...recent, Date.now()] } });
     }
-    if (has === 'password') { await say('Signing in'); since = Date.now(); const filled = await run('password', { username: login.username, password: login.password, nudge: !plainFill, keyed: Boolean(site.keyed) }); lastNoted = ''; await note(`filled (${(filled[0]?.result?.trace ?? []).join('; ')})`); }
+    if (has === 'password') { await say('Signing in'); since = Date.now(); const filled = await run('password', { username: login.username, password: login.password, nudge: !plainFill, keyed: Boolean(site.keyed) }); sentAfter = filled[0]?.result?.after ?? null; lastNoted = ''; await note(`filled (${(filled[0]?.result?.trace ?? []).join('; ')})`);
+      // Some pages show the password in its box and yet take no notice of it, and pressing the button
+      // then does nothing. Once it is plain that nothing was sent, it is typed key by key and pressed again.
+      if (site.sends) {
+        for (const until = Date.now() + 8000; Date.now() < until; await sleep(500)) if ((await passwordSent()) !== false || (await look()) !== 'password') break;
+        if ((await passwordSent()) === false && (await look()) === 'password') {
+          const typed = (await run('password-keys', { password: login.password }).catch(() => []))[0]?.result;
+          await sleep(800);
+          const pressed = (await run('password-send').catch(() => []))[0]?.result;
+          await note(`never sent, so typed key by key (filled: ${typed?.filled}, button found: ${pressed?.button})`);
+        }
+      }
+    }
     if (has === 'code') {
       // Say what the site itself asks for, in its own words (its heading), so you know which code it wants.
       const asks = await run('outline').then((r) => r[0]?.result?.headings?.[0]).catch(() => '');

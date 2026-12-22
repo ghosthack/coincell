@@ -811,7 +811,15 @@ createSite({ port: 4715, name: 'Vesper Pay', color: '#2f6fae', handler: (c) => {
       ask: () => { app.innerHTML = '<h1>Confirm it is you</h1><p>We will text the number ending in 99.</p><label><input type="checkbox" id="remember"> Remember this device</label><br><button type="submit" id="send-code"><span>Send code</span></button> <button type="button">Not now</button>'; $('send-code').onclick = async () => { const r = await (await post('/signin/send', {})).json(); location.hash = '/authflow/verify'; face.verify(r.shown, $('remember').checked); }; },
       verify: (shown, kept) => { app.innerHTML = '<h1>Check your phone</h1><p>Type the code we sent.' + (kept ? ' <span id="kept">This device will be remembered.</span>' : '') + '</p><input type="text" id="otp" aria-label="Six digits"><p>(Text message, demo: <b id="demo-code">' + shown + '</b>)</p><button type="button" id="again">Get a new code</button> <button type="button">Not now</button><p class="err" id="bad"></p>'; $('again').onclick = face.ask;
         $('otp').oninput = async () => { if ($('otp').value.length !== 6) return; const r = await post('/signin/verify', { value: $('otp').value }); if (r.ok) location.href = '/'; else $('bad').textContent = 'That code did not match.'; }; } };
-    face.email();</script>`);
+    // With the cookie vesper=remembered the page knows your email and asks for the password only, and it
+    // counts a password by the keys pressed: one put in its box in one go is shown, but pressing the
+    // button does nothing and nothing is said. With vesper=deaf it never takes any notice.
+    const mode = /vesper=(\\w+)/.exec(document.cookie)?.[1];
+    if (mode) {
+      window.who = 'demo'; app.innerHTML = '<p>Log in</p><p>d@example.com <button type="button">Change</button></p><form><input type="email" autocomplete="username" value="d@example.com" style="display:none"><label>Password<input id="password" name="login_password" type="password" autocomplete="current-password"></label><button type="submit" id="btnLogin">Log in</button></form>';
+      let keys = 0; $('password').onkeypress = () => { keys++; };
+      app.querySelector('form').onsubmit = async (e) => { e.preventDefault(); if (mode === 'deaf' || keys < $('password').value.length) return; const r = await post('/signin', { credentials: { publicCredential: { credentialValue: 'demo' }, credentialValue: $('password').value } }); if (r.ok) { location.hash = '/authflow'; face.ask(); } };
+    } else face.email();</script>`);
   const inside = session?.stage === 'in';
   if (path.startsWith('/api/')) {
     if (!inside) return c.json({ error: 'UNAUTHENTICATED' }, 401);
