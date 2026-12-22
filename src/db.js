@@ -2,12 +2,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { dataPath, today } from './paths.js';
 import { migrate } from './migrations.js';
+import { backUp, backupDays } from './backups.js';
 
 const file = dataPath('coincell.sqlite');
 const db = new DatabaseSync(file);
 db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL');
 const copy = migrate(db, file);
 if (copy) console.log(`The database was brought up to date. As it was before: ${copy}`);
+
+/** Make today's copy of the database if there is none yet (see backups.js). */
+export const backUpToday = () => backUp(db, dataPath('backups'), today());
+export const lastBackupDay = () => backupDays(dataPath('backups')).at(-1) ?? null;
 
 // A number, or null for anything that is not one. Blank text is not zero, though Number('') says so.
 const num = (v) => ((typeof v === 'number' || (typeof v === 'string' && v.trim())) && Number.isFinite(Number(v)) ? Number(v) : null);

@@ -40,6 +40,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on, the holdings and cash flow pictures and their tables, and that every transaction takes one line.
 - `npm run demo:test-snapshot`: check that figures that cannot be read are left out with a warning, never stored as zero.
 - `npm run demo:test-migrations`: check that older databases are brought up to date, copied first, and that money is kept in whole cents.
+- `npm run demo:test-backups`: check the daily copies of the database, which are kept, and going back to one.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.
 - `npm run demo:verify`: after **Refresh all**, compare what was scraped with what the fake institutions really hold.
 - `npm run demo:test-apple`: check how Apple's answers are turned into accounts.
@@ -158,6 +159,8 @@ show the simplest cases: reading the pages, asking the site's data service, and 
 
 - `.data/coincell.sqlite`: all synced data. It stays on this machine and is git-ignored. Treat `.data/` like a password file.
 - `.data/coincell.before-schema-*.sqlite`: the database as it was before an update changed its layout (the steps are in `src/migrations.js`). Holds the same private data; delete it once you are happy.
+- `.data/backups/`: a copy of the database for each day coincell ran. The latest 14 are kept, and the first of each month for a year. They are on the same disk, so they help against a mistake, not a lost or broken computer: for that, back up this folder elsewhere too.
+  To go back to one: `npm run service -- remove`, then `npm run restore` to see the days and `npm run restore -- 2026-12-20` to pick one, then `npm run service`. What it replaces is kept as `.data/coincell.before-restore.*.sqlite`.
 - `.data-demo/`: the same for demo mode. Safe to delete at any time.
 - You sign in on the bank's own page in your own Chrome. A login you choose to save is kept in the macOS Keychain, never in this folder.
 - The server listens on 127.0.0.1 only.

@@ -165,6 +165,7 @@ try {
   await p.locator('#institutions-look [data-look="table"]').click();
   await p.locator('#settings').click();
   const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8')), said = await p.locator('#version').innerText();
+  check('settings: says when the last backup was made', /^Last backup: .*\d{4}\. One is made each day/.test(await p.locator('#backup').innerText()), await p.locator('#backup').innerText());
   check('settings: says which coincell is running', said.startsWith(`coincell ${version}`) && /extension not connected$/.test(said) && await p.locator('#version').isVisible(), said);
   console.log(`     ${said}`);
   if (process.argv[2]) await p.screenshot({ path: process.argv[2] + '/settings.png' });

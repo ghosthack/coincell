@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PUBLIC_DIR, DEMO, ROOT, dataPath } from './paths.js';
-import { getAccounts, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports } from './db.js';
+import { getAccounts, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports, backUpToday, lastBackupDay } from './db.js';
 import { poll, command, extension, active, progressBy, setProgress, nextRun, offerCode, takeCode, trace, tracing, fromOurExtension } from './bridge.js';
 import { compareWithLastTime } from './checks.js';
 import { saveFavicon, getFavicon, faviconVersions } from './favicons.js';
@@ -193,7 +193,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === 'GET /api/status') {
       const { asOf, last } = getImports(), ext = extension();
-      return json(res, 200, { app: VERSION, extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
+      return json(res, 200, { app: VERSION, backup: { last: lastBackupDay(), error: backupError }, extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
         institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), usesKey: Boolean(b.usesKey), keyForm: b.keyForm, loginSavedAt: b.usesKey || ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
           readBy: ext.sites.includes(b.id) || b.viaExtension ? 'extension' : 'file' })) });
     }
@@ -262,7 +262,15 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// The database is copied once a day: at start, or within the hour once a new day has begun (or the computer wakes).
+let backupError = null;
+const backup = () => {
+  try { if (backUpToday()) console.log("Made today's copy of the database"); backupError = null; }
+  catch (e) { if (backupError !== e.message) console.error(`Could not copy the database: ${e.message}`); backupError = e.message; }
+};
+
 server.listen(PORT, HOST, () => {
+  backup(); setInterval(backup, 60 * 60_000);
   console.log(`coincell${DEMO ? ' (demo data)' : ''} running at http://localhost:${PORT}`);
   if (LAN) for (const a of Object.values(os.networkInterfaces()).flat()) if (a.family === 'IPv4' && !a.internal) console.log(`also on your network at http://${a.address}:${PORT}/?key=${lanKey()}`);
 });

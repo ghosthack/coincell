@@ -374,6 +374,8 @@ function showStanding(st) {
   latest = st;
   if (st.app) $('version').textContent = [`coincell ${st.app.version}${st.app.commit ? ` (${st.app.commit}, ${fmtDate(st.app.date, { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}`,
     st.extension && st.extensionVersion ? `extension ${st.extensionVersion}` : 'extension not connected'].join(' · ');
+  if (st.backup) $('backup').textContent = [st.backup.error && `⚠ Today's backup could not be made: ${st.backup.error}.`,
+    st.backup.last ? `Last backup: ${fmtDate(st.backup.last, { month: 'short', day: 'numeric', year: 'numeric' })}. One is made each day, on this computer only.` : 'No backup yet.'].filter(Boolean).join(' ');
   // Settings: one row per institution the extension can sign in to.
   table($('logins'), [
     // Two columns, so it fits a phone: the name with its details underneath, and the button.
