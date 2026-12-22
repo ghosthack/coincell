@@ -54,6 +54,17 @@ try {
   const acc = await p.locator('#accounts table').evaluate((t) => [[...t.querySelectorAll('th')].map((h) => h.textContent).join(), t.querySelectorAll('tbody tr').length, [...t.querySelectorAll('tbody tr')].every((r) => r.children.length === t.querySelectorAll('th').length), t.querySelector('tbody tr td:first-child')?.textContent]);
   check('accounts: the institution is a column, one row per account', acc[0].startsWith('Institution,Account,') && acc[2] && acc[1] > 1 && !!acc[3], acc);
   if (process.argv[2]) await p.locator('#accounts').screenshot({ path: process.argv[2] + '/accounts.png' });
+  // Institutions: no "Read through" column, and a long message or warning stays on one line until clicked.
+  const long = 'A very long message about what happened, '.repeat(6);
+  await p.evaluate((long) => showStanding({ ...latest, institutions: [{ id: 'harborline', name: 'Harborline Bank', readBy: 'extension', asOf: '2026-12-20', last: { ok: true, at: new Date().toISOString(), message: long, warnings: ['First warning', 'Second warning'] } }, { id: 'kestrel', name: 'Kestrel Card', readBy: 'extension', progress: { state: 'failed', message: long } }] }), long);
+  const inst = () => p.locator('#institutions').evaluate((t) => ({ heads: [...t.querySelectorAll('th')].map((h) => h.textContent).join(), rows: [...t.querySelectorAll('tbody tr')].map((r) => Math.round(r.getBoundingClientRect().height)), wide: t.scrollWidth <= t.clientWidth + 1 }));
+  const shut = await inst();
+  check('institutions: no "Read through" column', !/Read through/.test(shut.heads) && /Last refresh/.test(shut.heads), shut.heads);
+  check('institutions: long messages and warnings stay on one line, inside the table', shut.rows.every((h) => h < 50) && shut.wide && !await p.getByText('First warning').isVisible(), shut);
+  if (process.argv[2]) { await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions.png' }); await p.setViewportSize({ width: 390, height: 800 }); await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions-phone.png' }); await p.setViewportSize({ width: 1200, height: 900 }); }
+  await p.locator('#institutions .standing').first().click();
+  const open = await inst();
+  check('institutions: a click shows all of it, warnings too', open.rows[0] > 60 && open.rows[1] < 50 && await p.getByText('First warning').isVisible(), open);
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');

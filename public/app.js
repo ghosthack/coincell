@@ -293,7 +293,6 @@ function drawAllocation(b) {
 // Each institution is read the way it can be: through the browser extension in your own Chrome,
 // or directly by coincell. This shows where each one stands and lets you ask for a refresh.
 const post = (path, body) => api(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) });
-const READ_BY = { extension: 'Your Chrome, via the extension', file: 'A file on this computer' };
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 let lastSeenImport = null;   // null until the first look, so the first look does not count as a change
 
@@ -307,17 +306,26 @@ function standing(i) {   // one phrase for where an institution stands, with a m
   if (!i.last) return [el('span', { class: 'muted' }, 'Never read')];
   const warnings = i.last.warnings ?? [];
   return [el('span', { class: `mark ${i.last.ok && !warnings.length ? 'ok' : 'bad'}` }, i.last.ok ? (warnings.length ? '⚠ ' : '✓ ') : '✕ '), `${i.last.message} · ${ago(i.last.at)}`,
-    ...warnings.map((w) => el('div', { class: 'muted' }, w))];
+    ...warnings.map((w) => el('div', { class: 'muted more' }, w))];
 }
+// The standing on one line, cut short; a click (or Enter) shows all of it, warnings too.
+function standingLine(i) {
+  const parts = standing(i), box = el('div', { class: 'standing', tabindex: '0', role: 'button', 'aria-expanded': 'false' }, ...parts);
+  box.title = box.innerText.replace(/\n+/g, '\n');
+  if (openStanding.has(i.id)) { box.classList.add('open'); box.setAttribute('aria-expanded', 'true'); }
+  const flip = () => { const open = box.classList.toggle('open'); box.setAttribute('aria-expanded', String(open)); if (open) openStanding.add(i.id); else openStanding.delete(i.id); };
+  box.addEventListener('click', flip); box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+  return box;
+}
+const openStanding = new Set();   // kept open across the table being redrawn
 
 function showStanding(st) {
   if (document.activeElement?.classList.contains('code-input')) return;   // you are typing a code: leave the table alone
   $('ext-note').textContent = st.institutions.some((i) => i.readBy === 'extension') ? (st.extension ? `Browser extension ${st.extensionVersion ?? ''} connected.` : 'Browser extension not connected: open Chrome with the coincell extension loaded.') : '';
   table($('institutions'), [
     { label: 'Institution', get: (r) => named(r.id, r.name) },
-    { label: 'Read through', get: (r) => READ_BY[r.readBy], cls: 'muted' },
     { label: 'Data as of', get: (r) => (r.asOf ? fmtDate(r.asOf, { month: 'short', day: 'numeric' }) : '–'), cls: 'muted' },
-    { label: 'Last refresh', get: standing, cls: 'wrap' },
+    { label: 'Last refresh', get: standingLine, cls: 'grow' },
     { label: '', num: true, get: (r) => { const b = el('button', { class: 'small', 'data-bank': r.id }, 'Refresh'); b.disabled = ['queued', 'working'].includes(r.progress?.state); return b; } },
   ], st.institutions, 'No institutions yet.');
   latest = st;
