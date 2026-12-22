@@ -10,6 +10,13 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DIR=$(cd "$(dirname "$0")/.." && pwd)
 DOMAIN="gui/$(id -u)"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+# bootout returns before the old one has stopped, and starting a new one until then fails with "5: Input/output error".
+tries=0
+while launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; do
+  tries=$((tries + 1))
+  [ "$tries" -le 60 ] || { echo "the coincell that was running has not stopped after 30 seconds; try again"; exit 1; }
+  sleep 0.5
+done
 if [ "$1" = "remove" ]; then rm -f "$PLIST"; echo "coincell is no longer a login item."; exit 0; fi
 NODE=$(command -v node || zsh -lic 'command -v node' 2>/dev/null | tail -1)
 [ -x "$NODE" ] || { echo "node was not found"; exit 1; }
