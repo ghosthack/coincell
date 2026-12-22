@@ -1,5 +1,6 @@
 // The credit card grid: what each card says, and changing its colors. Run with: npm run demo:test-cards
-// (the demo must not already be running). A path as the first argument also saves pictures there.
+// A path as the first argument also saves pictures there.
+import { ownPorts } from './own-ports.js';   // first: it gives this test its own ports
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,13 +13,13 @@ let bad = 0, browser;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
 const post = (url, body) => fetch(`http://localhost:4690${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) });
 try {
-  await new Promise((resolve, reject) => { server.stdout.on('data', (d) => /running at/.test(d) && resolve()); server.on('exit', () => reject(new Error('the dashboard did not start; is the demo already running?'))); });
+  await new Promise((resolve, reject) => { server.stdout.on('data', (d) => /running at/.test(d) && resolve()); server.on('exit', () => reject(new Error('the dashboard did not start'))); });
   const card = (id, name, balance, transactions, more = {}) => ({ id, name, type: 'credit', mask: id, balance, limit: 5000, creditLimit: 5000, transactions, ...more });
   const tx = (id, date, description, amount) => ({ id, date, description, amount });
   await post('/api/import', { bank: 'harborline', snapshot: { accounts: [{ id: 'cash', name: 'Checking', type: 'cash', balance: 900, transactions: [] },
     card('1111', 'Everyday Card ...1111', -1234.5, [tx('a', '2026-12-01', 'OLDER SHOP', -5), tx('b', '2026-12-10', 'A BOOKSHOP WITH A VERY LONG NAME INDEED, MAIN STREET BRANCH', -42.1)]),
     card('2222', 'Unused Card', 0, []), card('3333', 'Paid Card', 25, [tx('c', '2026-12-09', 'PAYMENT THANK YOU', 300)])] } });
-  browser = await chromium.launch({ channel: 'chromium' });
+  browser = await chromium.launch({ channel: 'chromium', args: [ownPorts] });
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } }), errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   const open = async () => { await p.goto('http://localhost:4690/'); await p.locator('#cards .cc').first().waitFor({ state: 'attached' }); };

@@ -1,5 +1,6 @@
 // eToro is read with a pair of keys, on a made-up copy of its API. Run with: npm run demo:test-etoro
-// (the demo must not already be running). A path as the first argument saves a picture there.
+// A path as the first argument saves a picture there.
+import { ownPorts } from './own-ports.js';   // first: it gives this test its own ports
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +16,7 @@ const post = async (url, body) => { const r = await fetch(at + url, { method: 'P
 const get = (url) => fetch(at + url, { headers }).then((r) => r.json()), mine = async () => (await get('/api/status')).institutions.find((i) => i.id === 'alder');
 const save = (user, name = 'demo-public-key') => post('/api/logins', { site: 'alder', keyFile: JSON.stringify({ name, privateKey: user }) });
 try {
-  await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start; is it already running?'))); });
+  await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start'))); });
   check('keys that are known to write are turned away', /more than look/.test((await save('demo-write-key')).error));
   check('keys for the practice account say what to make', /"Real"/.test((await save('demo-practice-key')).error));
   check('keys in the wrong fields are refused', /did not accept/.test((await save('demo-public-key', 'demo-user-key')).error));
@@ -23,7 +24,7 @@ try {
   check('none of those was kept', !(await mine()).loginSavedAt);
   check('keys whose permissions eToro will not tell still work', (await save('demo-silent-key')).ok === true);
   await post('/api/logins', { site: 'alder', remove: true });
-  browser = await chromium.launch({ channel: 'chromium' });
+  browser = await chromium.launch({ channel: 'chromium', args: [ownPorts] });
   const p = await browser.newPage(), errors = []; p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(at); await p.getByRole('button', { name: 'Settings' }).click();
   await p.locator('[data-login=tidepool]').click(); check('an exchange with a key file still asks for the file', await p.locator('#login-key').isVisible()); await p.locator('#login-cancel').click();

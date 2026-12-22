@@ -35,6 +35,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
   Harborline Bank (checking + savings), Kestrel Card, Copperleaf Card, Meridian Wealth (brokerage, Roth IRA, 401(k))
   Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card, Marlow Pay (a wallet's card), Tidepool Exchange and Alder Invest (read with a key), Vesper Pay (a payment app) and Orchard Card (with savings). Their logins are shown on their own sign-in pages.
 - `npm run demo:sync`: read the demo institutions that need no extension (those read with a key, and the values entered by hand) from the command line.
+- `npm test`: every test below, several at a time. Each has its own ports and data, so a demo may stay open meanwhile.
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on, the holdings and cash flow pictures and their tables, and that every transaction takes one line.
 - `npm run demo:test-snapshot`: check that figures that cannot be read are left out with a warning, never stored as zero.
@@ -49,7 +50,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:test-venmo`: check how Venmo's monthly files are turned into an account.
 - `npm run demo:test-recorder`: check that the recorder keeps nothing of a password or a code.
 - `npm run demo:test-cards`: check the credit card grid and its colors.
-- `npm run demo:test-signin`: the hardest sign-ins only, in about four minutes.
+- `npm run demo:test-signin`: the hardest sign-ins only, in about two minutes.
 - `npm run demo:test-extension`: test the browser extension end to end against the fake institutions.
 - `npm start`: the dashboard for your real institutions.
 - `npm run sync -- all`: from the command line, read every real institution that needs no extension (Coinbase, eToro, the values entered by hand), or name one.

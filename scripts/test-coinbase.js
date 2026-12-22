@@ -1,6 +1,7 @@
 // Coinbase is read with a key, on a made-up exchange that checks every signature: a view-only key is
 // saved through the form and read with; one that could do more is turned away. Run with:
-// npm run demo:test-coinbase   (the demo must not already be running). A path saves a picture there.
+// npm run demo:test-coinbase. A path saves a picture there.
+import { ownPorts } from './own-ports.js';   // first: it gives this test its own ports
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,7 +18,7 @@ const get = (url) => fetch(at + url, { headers }).then((r) => r.json()), mine = 
 const key = (can = 'view') => fetch(`http://localhost:4714/key.json?can=${can}`).then((r) => r.text());
 const refresh = async () => { await post('/api/refresh', { bank: 'tidepool' }); for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 250)); const m = await mine(); if (['done', 'failed'].includes(m.progress?.state)) return m; } return mine(); };
 try {
-  await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start; is it already running?'))); });
+  await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start'))); });
   check('without a key, it says so', /No key saved/.test((await refresh()).progress.message));
   for (const [can, word] of [['trade', /may trade/], ['transfer', /may move money/]]) { const r = await post('/api/logins', { site: 'tidepool', keyFile: await key(can) }); check(`a key that can ${can} is turned away, and not kept`, r.status === 400 && word.test(r.error) && !(await mine()).loginSavedAt, r); }
   check('a key of the other kind works, where the exchange takes it', (await post('/api/logins', { site: 'tidepool', keyFile: await key('ed') })).ok === true && (await refresh()).progress.state === 'done');
@@ -27,7 +28,7 @@ try {
   check('something that is not a key file is refused', (await post('/api/logins', { site: 'tidepool', keyFile: 'hello' })).status === 400);
 
   const keyPath = path.join(tmp, 'key.json'), secret = JSON.parse(await key()); fs.writeFileSync(keyPath, JSON.stringify(secret));
-  browser = await chromium.launch({ channel: 'chromium' });
+  browser = await chromium.launch({ channel: 'chromium', args: [ownPorts] });
   const p = await browser.newPage(), errors = []; p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(at); await p.getByRole('button', { name: 'Settings' }).click(); await p.locator('[data-login=tidepool]').click();
   check('the form asks for a key file, not a password', await p.locator('#login-key').isVisible() && !await p.locator('#login-pass').isVisible() && !await p.locator('#login-inbox').isVisible());

@@ -20,5 +20,8 @@ export const extensionKey = () => crypto.randomUUID();
 export async function giveKey(context, key) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   await worker.evaluate((k) => chrome.storage.local.set({ bridgeKey: k }), key);
+  // Its first call, made before it had the key, may still be on its way to being turned away, and it
+  // makes only one at a time. Ring its alarm a moment later, or it would next call in half a minute.
+  await worker.evaluate(() => chrome.alarms.create('key-given', { when: Date.now() + 1000 }));
   return worker;
 }

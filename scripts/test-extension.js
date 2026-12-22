@@ -4,7 +4,13 @@
 //   3. press the extension's "Send all open sites" button
 //   4. check what arrived against what the fake sites really hold (scripts/verify-fake.js)
 //   5. record one site and check the recording holds its layout but none of its values
-// Run with: npm run demo:test-extension   (the demo must not already be running)
+// It has four parts, each from a fresh start, which run at the same time. One alone: node scripts/test-extension.js send
+//   send     the list above
+//   plain    a password that is only set, never typed, is refused where it should be
+//   signin   with every login saved, one refresh signs in to all of them
+//   refused  a wrong password, a code entered on the site itself, and what may be saved or read
+// Run with: npm run demo:test-extension
+import { ownPorts } from './own-ports.js';   // first: it gives this test its own ports
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,28 +24,22 @@ import { bridgeLog, extensionKey, giveKey } from './bridge-log.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-ext-'));
 const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data'), COINCELL_ORCHARD_AUTOLOGIN: '1' };   // Orchard's page signs itself in after 2 s, as you would
+const PARTS = ['send', 'plain', 'signin', 'refused'], part = process.argv[2], wants = (p) => part === p;
+if (!PARTS.includes(part)) throw new Error(`name a part: ${PARTS.join(', ')} (npm test runs them all)`);
 const fail = (msg) => { console.error(`FAIL ${msg}`); process.exitCode = 1; };
 
 const demo = spawn('node', ['scripts/demo.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start; is it already running?'))); });
+await new Promise((resolve, reject) => { demo.stdout.on('data', (d) => /running at/.test(d) && resolve()); demo.on('exit', () => reject(new Error('the demo did not start'))); });
 
 const context = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
   channel: 'chromium', headless: process.env.COINCELL_SHOW !== '1',
-  args: [`--disable-extensions-except=${path.join(root, 'extension')}`, `--load-extension=${path.join(root, 'extension')}`],
+  args: [ownPorts, `--disable-extensions-except=${path.join(root, 'extension')}`, `--load-extension=${path.join(root, 'extension')}`],
 });
 try {
   const worker = await giveKey(context, env.COINCELL_EXTENSION_KEY);
   const extension = new URL(worker.url()).host;
   const popup = async (query = '') => { const p = await context.newPage(); await p.goto(`chrome-extension://${extension}/popup.html${query}`); return p; };
   const results = (p) => p.locator('#results .result').evaluateAll((rows) => rows.map((r) => r.innerText.replace(/\n/g, ' ')));
-
-  // Before logging in anywhere: the extension must say so, not send rubbish.
-  const cold = await context.newPage(); await cold.goto('http://localhost:4701/login');
-  let p = await popup(); await p.click('#send-all'); await p.waitForSelector('#results .result');
-  const coldResult = (await results(p)).join(' | ');
-  console.log('logged out  ->', coldResult);
-  if (!/not logged in/i.test(coldResult)) fail('expected a "not logged in" message before login');
-  await p.close(); await cold.close();
 
   // Log in to each site the way a person would.
   const logins = {
@@ -57,6 +57,32 @@ try {
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
+  const dash = (p, body) => fetch(`http://localhost:4690${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) } : undefined).then((r) => r.json());
+  const until = async (what, test, ms = 90_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) { const st = await dash('/api/status'); if (test(st)) return st; } fail(`timed out waiting for ${what}`); return dash('/api/status'); };
+  const states = (st) => st.institutions.filter((i) => i.readBy === 'extension').map((i) => `${i.id} ${i.progress?.state ?? 'idle'}`).join(', ');
+  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo', vesper: 'vesper-demo' };
+  const one = (s, id) => s.institutions.find((i) => i.id === id);
+  const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
+  const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+  let st;
+  // How the parts about saved logins begin: every site open and logged out, and every login saved
+  // but Orchard's. Kestrel wants an authenticator code: coincell is given the setup key and makes the codes.
+  const loggedOutWithLogins = async () => {
+    await until('the extension to connect', (s) => s.extension, 45_000);
+    for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });
+    for (const port of Object.keys(logins)) { tabs[port] ??= await context.newPage(); await tabs[port].goto(`http://localhost:${port}/logout`); }
+    await worker.evaluate(() => chrome.storage.local.remove(['plainFill', 'rejected']));
+  };
+
+  if (wants('send')) {
+  // Before logging in anywhere: the extension must say so, not send rubbish.
+  const cold = await context.newPage(); await cold.goto('http://localhost:4701/login');
+  let p = await popup(); await p.click('#send-all'); await p.waitForSelector('#results .result');
+  const coldResult = (await results(p)).join(' | ');
+  console.log('logged out  ->', coldResult);
+  if (!/not logged in/i.test(coldResult)) fail('expected a "not logged in" message before login');
+  await p.close(); await cold.close();
+
   for (const [port, login] of Object.entries(logins)) {
     const t = tabs[port] = await context.newPage();
     await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/', 4713: 'signin', 4715: 'signin' }[port] ?? 'login'}`);
@@ -83,14 +109,11 @@ try {
   if (verify.status !== 0) { fail('what the extension sent does not match the fake sites'); console.log(lines.filter((l) => l.startsWith('FAIL')).join('\n')); }
 
   // The bridge: the dashboard asks, the extension does it, in background tabs.
-  const dash = (p, body) => fetch(`http://localhost:4690${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) } : undefined).then((r) => r.json());
-  const until = async (what, test, ms = 90_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) { const st = await dash('/api/status'); if (test(st)) return st; } fail(`timed out waiting for ${what}`); return dash('/api/status'); };
-  const states = (st) => st.institutions.filter((i) => i.readBy === 'extension').map((i) => `${i.id} ${i.progress?.state ?? 'idle'}`).join(', ');
   await until('the extension to connect', (st) => st.extension, 45_000);
   await until('earlier syncs to settle', (s) => !s.active, 60_000); await new Promise((r) => setTimeout(r, 1500));
   const tabsBefore = context.pages().length;
   await dash('/api/refresh', { bank: 'all' });
-  let st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress), 180_000);   // twelve sites one after another: about 90 s, so the default is too tight
+  st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress), 180_000);   // twelve sites one after another: about 90 s, so the default is too tight
   console.log('refresh all ->', states(st));
   if (st.institutions.filter((i) => i.readBy === 'extension').length !== 12 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all twelve sites through the extension');
   if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
@@ -108,19 +131,49 @@ try {
   st = await until('the sync that follows a login', (s) => s.institutions.find((i) => i.id === 'copperleaf').progress?.state === 'done', 60_000);
   console.log('after login ->', states(st));
 
-  // Saved logins: with every site logged out, a refresh signs in by itself where it can.
-  //   Harborline asks how to send its code (email is chosen), emails it, and then shows a promotion
-  //   instead of the accounts (coincell goes to the accounts page itself), Kestrel's form only notices an edited password and then wants an
-  //   authenticator code (made by coincell from the setup key), Copperleaf asks to
-  //   approve on its phone app and then to remember the device, Meridian (whose username box only
-  //   takes keys, one at a time) asks for the username and password on separate pages and then
-  //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
-  //   security question, which nothing here can answer.
-  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo', vesper: 'vesper-demo' };
-  const one = (s, id) => s.institutions.find((i) => i.id === id);
-  const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
-  for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });   // Kestrel wants an authenticator code: coincell is given the setup key and makes the codes
-  // First the proof that the two careless sites are careless: with the password only set, and the
+  // A site that changed: send Meridian again with an account, the holdings and the transactions gone.
+  const thin = await (await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' },
+    body: JSON.stringify({ bank: 'meridian', snapshot: { accounts: [{ id: 'Z31-553318', name: 'Individual Brokerage', type: 'investment', balance: 36000 }] } }) })).json();
+  for (const w of thin.warnings ?? []) console.log('thin import ->', w);
+  if ((thin.warnings ?? []).length < 3) fail('a much thinner import should have raised warnings about missing accounts, holdings and transactions');
+
+  // Recording follows a bank across all its addresses, and starts even if Chrome's question closed the popup.
+  for (const [url, want] of [['https://www.bank.example/', 'https://*.bank.example/*'], ['https://myaccounts.bank.example/x?y', 'https://*.bank.example/*'], ['https://bank.co.uk/a', 'https://*.bank.co.uk/*'], ['http://localhost:4702/', 'http://localhost:4702/*']]) if (wholeSite(url) !== want) fail(`recording ${url} should cover ${want}, not ${wholeSite(url)}`);
+  const waited = await worker.evaluate(async () => {
+    const real = chrome.permissions.contains; let asked = 0;
+    chrome.permissions.contains = async (p) => (++asked < 4 ? false : real.call(chrome.permissions, p));   // the answer comes a moment later
+    const [tab] = await chrome.tabs.query({ url: 'http://localhost:4702/*' });
+    try { await globalThis.coincellTest.setRecording(tab, true); } finally { chrome.permissions.contains = real; }
+    const on = await chrome.action.getBadgeText({}); await globalThis.coincellTest.setRecording(tab, false);
+    return { asked, on, off: await chrome.action.getBadgeText({}) };
+  });
+  console.log(`recording   -> started after waiting for permission; icon showed "${waited.on}", then "${waited.off}"`);
+  if (waited.asked < 4 || waited.on !== 'REC' || waited.off !== '') fail('recording should wait for permission, then show REC on the icon until paused');
+
+  // Recording: the layout of a site, none of its values.
+  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'http://localhost:4702/*' }))[0].id);
+  p = await popup(`?tab=${tabId}`); if (!(await p.locator('#pause').isDisabled())) fail('Pause should be greyed out while nothing is recording');
+  await p.click('#record'); await p.waitForSelector('#pause:not([disabled])');
+  await tabs[4702].goto('http://localhost:4702/logout'); await logins[4702](tabs[4702]);   // a login while recording: the password must not be kept
+  await tabs[4702].waitForTimeout(3500);
+  await p.click('#pause'); await p.waitForSelector('#pause[disabled]'); await p.close();
+  const file = path.join(env.COINCELL_DATA, 'recordings', 'localhost.extension.jsonl');
+  const recorded = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const entries = recorded.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const data = entries.filter((e) => e.kind === 'data'), pages = entries.filter((e) => e.kind === 'page');
+  console.log(`recording   -> ${data.length} data shapes (${[...new Set(data.map((e) => new URL(e.url).pathname))].join(', ')}), ${pages.length} page outline`);
+  if (!data.some((e) => e.shape?.currentBalanceCents === 'number')) fail('the recording is missing the card summary shape');
+  if (!pages.length) fail('the recording is missing the page outline');
+  const login = data.find((e) => e.method === 'POST' && /\/api\/session$/.test(e.url));
+  console.log(`recording   -> login request kept as ${JSON.stringify(login?.sent)} with headers ${JSON.stringify(login?.sentHeaders)}`);
+  if (login?.sent?.password !== '(not kept)' || !login.sent.username) fail('the recording should hold the login request, and nothing of the password');
+  const leaked = ['GREENLEAF', 'BAKERY', 'Kestrel Cash', '0085', 'kestrel-demo'].filter((s) => recorded.includes(s));
+  if (leaked.length) fail(`the recording contains real values: ${leaked.join(', ')}`); else console.log('recording   -> no merchant names, card name, card number or password in the file');
+  }
+
+  if (wants('plain')) {
+  await loggedOutWithLogins();
+  // The proof that the two careless sites (see below) are careless: with the password only set, and the
   // add-and-remove step left out, Kestrel (wants an edit) and Copperleaf (wants focus and a key press) refuse it.
   await worker.evaluate(() => chrome.storage.local.set({ plainFill: true }));
   for (const [id, port] of [['kestrel', 4702], ['copperleaf', 4703]]) {
@@ -131,8 +184,18 @@ try {
     console.log(`plain fill  -> ${id} ${one(st, id).progress.state}: ${one(st, id).progress.message}`);
     if (one(st, id).progress.state !== 'needs-login') fail(`${id} should refuse a password that was only set, never edited`);
   }
-  await worker.evaluate(() => chrome.storage.local.remove(['plainFill', 'rejected']));
-  for (const port of Object.keys(logins)) await tabs[port].goto(`http://localhost:${port}/logout`);
+  }
+
+  if (wants('signin')) {
+  // Saved logins: with every site logged out, a refresh signs in by itself where it can.
+  //   Harborline asks how to send its code (email is chosen), emails it, and then shows a promotion
+  //   instead of the accounts (coincell goes to the accounts page itself), Kestrel's form only notices an edited password and then wants an
+  //   authenticator code (made by coincell from the setup key), Copperleaf asks to
+  //   approve on its phone app and then to remember the device, Meridian (whose username box only
+  //   takes keys, one at a time) asks for the username and password on separate pages and then
+  //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
+  //   security question, which nothing here can answer.
+  await loggedOutWithLogins();
   await new Promise((r) => setTimeout(r, 1000));
   await dash('/api/refresh', { bank: 'all' });
   await until('the first progress', (s) => s.active, 10_000);
@@ -173,7 +236,6 @@ try {
   else console.log('by hand     -> orchard waited while its page was signed in to, then was read by itself');
   if (fs.existsSync(path.join(env.COINCELL_DATA, 'logins.json')) && /orchard/.test(fs.readFileSync(path.join(env.COINCELL_DATA, 'logins.json'), 'utf8'))) fail('orchard must never have a saved login');
 
-  const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
   if (!/after choosing email/.test(notes('juniper'))) fail('Juniper offers an email among its rows; coincell should have chosen it'); else console.log('rows        -> juniper was asked for the email, and the code was read from the inbox');
   // Juniper signs in on the address of its account page, and takes the code in eight boxes of one digit (as Chase does).
   if (/code again/.test(notes('juniper')) || !/Digit 9 of 9/.test(notes('juniper'))) fail('Juniper\'s code page sits at its logged-in address; coincell should have waited there for the code'); else console.log('digit boxes -> juniper took the code one digit to a box, on a page whose address says you are in');
@@ -183,6 +245,10 @@ try {
   const { pressed } = await (await context.request.get('http://localhost:4708/trap')).json();
   if (pressed) fail(`a button that pays or moves money was pressed ${pressed} times`); else console.log('no payments -> Pinecrest\'s "Pay Bill" and "Transfer Money" were never pressed');
 
+  }
+
+  if (wants('refused')) {
+  await loggedOutWithLogins();
   // A login the site turns down is tried once, never twice.
   await dash('/api/logins', { site: 'harborline', username: 'demo', password: 'not-the-password' });
   await tabs[4701].goto('http://localhost:4701/logout');
@@ -224,44 +290,7 @@ try {
   await dash('/api/logins', { site: 'harborline', remove: true });
   await tabs[4701].goto('http://localhost:4701/login'); await logins[4701](tabs[4701]);
 
-  // A site that changed: send Meridian again with an account, the holdings and the transactions gone.
-  const thin = await (await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' },
-    body: JSON.stringify({ bank: 'meridian', snapshot: { accounts: [{ id: 'Z31-553318', name: 'Individual Brokerage', type: 'investment', balance: 36000 }] } }) })).json();
-  for (const w of thin.warnings ?? []) console.log('thin import ->', w);
-  if ((thin.warnings ?? []).length < 3) fail('a much thinner import should have raised warnings about missing accounts, holdings and transactions');
-
-  // Recording follows a bank across all its addresses, and starts even if Chrome's question closed the popup.
-  for (const [url, want] of [['https://www.bank.example/', 'https://*.bank.example/*'], ['https://myaccounts.bank.example/x?y', 'https://*.bank.example/*'], ['https://bank.co.uk/a', 'https://*.bank.co.uk/*'], ['http://localhost:4702/', 'http://localhost:4702/*']]) if (wholeSite(url) !== want) fail(`recording ${url} should cover ${want}, not ${wholeSite(url)}`);
-  const waited = await worker.evaluate(async () => {
-    const real = chrome.permissions.contains; let asked = 0;
-    chrome.permissions.contains = async (p) => (++asked < 4 ? false : real.call(chrome.permissions, p));   // the answer comes a moment later
-    const [tab] = await chrome.tabs.query({ url: 'http://localhost:4702/*' });
-    try { await globalThis.coincellTest.setRecording(tab, true); } finally { chrome.permissions.contains = real; }
-    const on = await chrome.action.getBadgeText({}); await globalThis.coincellTest.setRecording(tab, false);
-    return { asked, on, off: await chrome.action.getBadgeText({}) };
-  });
-  console.log(`recording   -> started after waiting for permission; icon showed "${waited.on}", then "${waited.off}"`);
-  if (waited.asked < 4 || waited.on !== 'REC' || waited.off !== '') fail('recording should wait for permission, then show REC on the icon until paused');
-
-  // Recording: the layout of a site, none of its values.
-  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'http://localhost:4702/*' }))[0].id);
-  p = await popup(`?tab=${tabId}`); if (!(await p.locator('#pause').isDisabled())) fail('Pause should be greyed out while nothing is recording');
-  await p.click('#record'); await p.waitForSelector('#pause:not([disabled])');
-  await tabs[4702].goto('http://localhost:4702/logout'); await logins[4702](tabs[4702]);   // a login while recording: the password must not be kept
-  await tabs[4702].waitForTimeout(3500);
-  await p.click('#pause'); await p.waitForSelector('#pause[disabled]'); await p.close();
-  const file = path.join(env.COINCELL_DATA, 'recordings', 'localhost.extension.jsonl');
-  const recorded = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const entries = recorded.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  const data = entries.filter((e) => e.kind === 'data'), pages = entries.filter((e) => e.kind === 'page');
-  console.log(`recording   -> ${data.length} data shapes (${[...new Set(data.map((e) => new URL(e.url).pathname))].join(', ')}), ${pages.length} page outline`);
-  if (!data.some((e) => e.shape?.currentBalanceCents === 'number')) fail('the recording is missing the card summary shape');
-  if (!pages.length) fail('the recording is missing the page outline');
-  const login = data.find((e) => e.method === 'POST' && /\/api\/session$/.test(e.url));
-  console.log(`recording   -> login request kept as ${JSON.stringify(login?.sent)} with headers ${JSON.stringify(login?.sentHeaders)}`);
-  if (login?.sent?.password !== '(not kept)' || !login.sent.username) fail('the recording should hold the login request, and nothing of the password');
-  const leaked = ['GREENLEAF', 'BAKERY', 'Kestrel Cash', '0085', 'kestrel-demo'].filter((s) => recorded.includes(s));
-  if (leaked.length) fail(`the recording contains real values: ${leaked.join(', ')}`); else console.log('recording   -> no merchant names, card name, card number or password in the file');
+  }
 } finally {
   await context.close();
   demo.kill();

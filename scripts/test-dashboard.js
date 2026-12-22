@@ -1,5 +1,6 @@
 // The net worth chart's legend switches its parts off and on. Run with: npm run demo:test-dashboard
-// (the demo must not already be running). A path as the first argument also saves pictures there.
+// A path as the first argument also saves pictures there.
+import { ownPorts } from './own-ports.js';   // first: it gives this test its own ports
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,13 +12,13 @@ const server = spawn('node', ['src/server.js'], { env: { ...process.env, COINCEL
 let bad = 0, browser;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
 try {
-  await new Promise((resolve, reject) => { server.stdout.on('data', (d) => /running at/.test(d) && resolve()); server.on('exit', () => reject(new Error('the dashboard did not start; is the demo already running?'))); });
+  await new Promise((resolve, reject) => { server.stdout.on('data', (d) => /running at/.test(d) && resolve()); server.on('exit', () => reject(new Error('the dashboard did not start'))); });
   const day = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA');
   const account = (id, type, balance, step) => ({ id, name: id, type, balance, history: Array.from({ length: 60 }, (_, i) => ({ date: day(59 - i), balance: balance - (59 - i) * step })) });
   const sent = await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'harborline', snapshot: { accounts: [
     account('cash', 'cash', 20000, 50), account('stocks', 'investment', 90000, 300), account('ira', 'retirement', 60000, 100), account('mortgage', 'loan', -50000, 20), account('card', 'credit', -900, -3)] } }) });
   if (!sent.ok) throw new Error(`import answered ${sent.status}`);
-  browser = await chromium.launch({ channel: 'chromium' });
+  browser = await chromium.launch({ channel: 'chromium', args: [ownPorts] });
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } }), errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto('http://localhost:4690/');
