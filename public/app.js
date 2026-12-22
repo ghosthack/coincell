@@ -46,7 +46,7 @@ const s = (tag, attrs, ...children) => el(tag, { ...attrs, svg: true }, ...child
 // An institution's name with its own icon before it, or its first letter where it has sent none yet.
 let favicons = {};
 const named = (bank, name) => [el('span', { class: 'inst' }, favicons[bank] ? el('img', { class: 'fav', src: `/api/favicon?bank=${encodeURIComponent(bank)}&v=${favicons[bank]}`, alt: '' })
-  : el('span', { class: 'fav', 'aria-hidden': 'true' }, String(name ?? '?').trim()[0]?.toUpperCase() ?? '?'), name)];
+  : el('span', { class: 'fav', 'aria-hidden': 'true' }, String(name ?? '?').trim()[0]?.toUpperCase() ?? '?'), el('span', { class: 'cut' }, name))];
 
 function table(target, columns, rows, emptyText) {
   target.replaceChildren();
@@ -155,20 +155,29 @@ const TYPE = { cash: 'Cash', investment: 'Investment', retirement: 'Retirement',
 const daysUntil = (iso) => Math.round((parseDate(iso) - new Date(new Date().toDateString())) / 86_400_000);
 const monthName = (ym) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
+let accountsById = new Map();   // from the overview: a transaction knows only its account
 async function loadTransactions() {
   const account = $('txn-account').value;
   const rows = await api('/api/transactions?limit=100' + (account ? `&account=${encodeURIComponent(account)}` : ''));
-  const describe = (r) => {
-    if (!r.other_account) return r.category && r.account_type !== 'cash' && r.account_type !== 'credit' ? [hush(r.description), el('span', { class: 'tag' }, r.category)] : hush(r.description);
+  const label = (r) => {
+    if (!r.other_account) return r.category && r.account_type !== 'cash' && r.account_type !== 'credit' ? r.category : null;
     const types = [r.account_type, r.other_type];
     const kind = types.includes('credit') ? 'Card payment' : types.includes('loan') ? 'Loan payment' : 'Transfer';
-    return [hush(r.description), el('span', { class: 'tag' }, `${kind} ${r.amount < 0 ? '→' : '←'} ${r.other_account}`)];
+    return `${kind} ${r.amount < 0 ? '→' : '←'} ${r.other_account}`;
   };
+  // Always one line: what does not fit is cut short, and pointing at it shows the whole.
+  const cut = (text) => el('div', { class: 'cut', title: text }, text);
+  const describe = (r) => {
+    const text = hush(r.description), tag = label(r);
+    return el('div', { class: 'txn-desc', title: tag ? `${text}\n${tag}` : text }, el('span', { class: 'cut' }, text), tag ? el('span', { class: 'tag cut' }, tag) : null);
+  };
+  const year = String(new Date().getFullYear());
   table($('transactions'), [
-    { label: 'Date', get: (r) => fmtDate(r.date), cls: 'muted' },
-    { label: 'Description', get: describe, cls: 'wrap' },
-    { label: 'Account', get: (r) => r.account_name, cls: 'muted' },
-    { label: 'Amount', num: true, get: (r) => signed(r.amount) },
+    { label: 'Institution', width: '17%', get: (r) => { const a = accountsById.get(r.account_id); return a ? named(a.bank, a.bank_name) : ''; }, cls: 'muted' },
+    { label: 'Account', width: '19%', get: (r) => cut(r.account_name) },
+    { label: 'Date', width: '108px', get: (r) => fmtDate(r.date, r.date.startsWith(year) ? { month: 'short', day: 'numeric' } : undefined), cls: 'muted' },
+    { label: 'Description', get: describe },
+    { label: 'Amount', width: '124px', num: true, get: (r) => signed(r.amount) },
   ], rows, 'No transactions yet.');
 }
 
@@ -176,6 +185,7 @@ async function load() {
   const [overview, networth, holdings, cashflow, byType] = await Promise.all([api('/api/overview'), api('/api/networth'), api('/api/holdings'), api('/api/cashflow'), api('/api/networth-types')]);
   seriesByType = byType;
   const accounts = overview.accounts;
+  accountsById = new Map(accounts.map((a) => [a.id, a]));
   currency = accounts[0]?.currency ?? 'USD';
   series = networth;
   $('networth').textContent = accounts.length ? money(overview.netWorth) : '–';
@@ -207,6 +217,7 @@ async function load() {
 
   drawAllocation(b);
   favicons = overview.favicons ?? {};
+  drawInstitutionSplit();
   window.drawCards(accounts, overview.cardColors, overview.cardNetworks);
 
   table($('accounts'), [
@@ -240,6 +251,7 @@ async function load() {
     { label: 'Moved to investments', num: true, title: OF_INCOME, get: (r) => withShare(money(r.invested), r.invested, r.income), cls: 'muted' },
     { label: 'Paid to cards', num: true, title: OF_INCOME, get: (r) => withShare(money(r.cardPayments), r.cardPayments, r.income), cls: 'muted' },
   ], cashflow, 'No transactions yet.');
+  window.drawCashflow(cashflow);
 
   const total = holdings.reduce((a, h) => a + h.value, 0);
   $('holdings-total').textContent = holdings.length ? `${money(total)} total` : '';
@@ -253,6 +265,7 @@ async function load() {
     { label: 'Share', num: true, get: (r) => (total ? `${((r.value / total) * 100).toFixed(1)}%` : '–'), cls: 'muted' },
     { label: 'Gain / loss', num: true, title: 'The percentage is the gain or loss against what it cost', get: (r) => (r.cost_basis == null ? '–' : withShare(`${r.value >= r.cost_basis ? '▲' : '▼'} ${signed(r.value - r.cost_basis)}`, r.value - r.cost_basis, r.cost_basis)) },
   ], holdings, 'No securities holdings yet.');
+  window.drawHoldings(holdings);
 
   const sel = $('txn-account'), keep = sel.value;
   sel.replaceChildren(el('option', { value: '' }, 'All accounts'), ...accounts.map((a) => el('option', { value: a.id }, `${a.name} (${a.bank_name})`)));
@@ -267,28 +280,48 @@ async function load() {
 // ---------- what you own, by kind ----------
 // A ring with one slice per kind of asset, in the colours the tiles beside it and the by-type chart
 // use. Debts are not slices (a share of a whole cannot be negative); they have their own tiles.
-function drawAllocation(b) {
-  const parts = [['Cash', b.cash, 1], ['Investments', b.investments, 2], ['Retirement', b.retirement, 3], ['Property', b.property, 4]].filter((p) => p[1] > 0);
-  const total = parts.reduce((t, p) => t + p[1], 0), box = $('alloc');
-  if (!total) return void box.replaceChildren(el('div', { class: 'muted' }, 'Nothing owned yet'));
-  const share = (v) => `${((v / total) * 100).toFixed(1)}%`;
-  const svg = s('svg', { viewBox: '0 0 200 200', role: 'img', 'aria-label': `What you own, by kind: ${parts.map(([n, v]) => `${n} ${share(v)}`).join(', ')}` });
+/** A ring of parts, [{ name, value, color }], with two lines in its middle. `what` says what it shows, for a screen reader. */
+function ring(parts, what, [small, large]) {
+  const total = parts.reduce((t, p) => t + p.value, 0), share = (v) => `${((v / total) * 100).toFixed(1)}%`;
+  const svg = s('svg', { viewBox: '0 0 200 200', role: 'img', 'aria-label': `${what}: ${parts.map((p) => `${p.name} ${share(p.value)}`).join(', ')}` });
   const at = (r, a) => `${(100 + r * Math.cos(a)).toFixed(2)} ${(100 + r * Math.sin(a)).toFixed(2)}`;
   const R = 96, r = 60;
   let a0 = -Math.PI / 2;
-  for (const [name, value, colour] of parts) {
+  for (const { name, value, color } of parts) {
     const a1 = a0 + Math.min(value / total, 0.9999) * 2 * Math.PI, big = a1 - a0 > Math.PI ? 1 : 0;
     const slice = s('path', { d: `M${at(R, a0)} A${R} ${R} 0 ${big} 1 ${at(R, a1)} L${at(r, a1)} A${r} ${r} 0 ${big} 0 ${at(r, a0)} Z`,
-      fill: `var(--series-${colour})`, stroke: 'var(--surface-1)', 'stroke-width': 2, 'stroke-linejoin': 'round' });
-    slice.addEventListener('pointermove', (ev) => showTip(ev, name, [{ color: `var(--series-${colour})`, name: share(value), value: money(value) }]));
+      fill: color, stroke: 'var(--surface-1)', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+    const tip = (ev) => showTip(ev, name, [{ color, name: share(value), value: money(value) }]);
+    slice.addEventListener('pointermove', tip); slice.addEventListener('pointerdown', tip);
     slice.addEventListener('pointerleave', hideTip);
     svg.append(slice);
     a0 = a1;
   }
   const text = (y, size, weight, fill, str) => { const t = s('text', { x: 100, y, 'text-anchor': 'middle', 'font-size': size, 'font-weight': weight, fill }); t.textContent = str; return t; };
-  svg.append(text(92, 11, 400, 'var(--text-muted)', showAmounts ? 'You own' : 'What you own'),
-    text(114, 19, 620, 'var(--text-primary)', showAmounts ? new Intl.NumberFormat(undefined, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 2 }).format(total) : 'by kind'));
-  box.replaceChildren(svg);
+  svg.append(text(92, 11, 400, 'var(--text-muted)', small), text(114, 19, 620, 'var(--text-primary)', large));
+  return svg;
+}
+const ringMiddle = (total, by) => (showAmounts ? ['You own', new Intl.NumberFormat(undefined, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 2 }).format(total)] : ['What you own', by]);
+function drawAllocation(b) {
+  const parts = [['Cash', b.cash, 1], ['Investments', b.investments, 2], ['Retirement', b.retirement, 3], ['Property', b.property, 4]].filter((p) => p[1] > 0).map(([name, value, n]) => ({ name, value, color: `var(--series-${n})` }));
+  const total = parts.reduce((t, p) => t + p.value, 0);
+  $('alloc').replaceChildren(total ? ring(parts, 'What you own, by kind', ringMiddle(total, 'by kind')) : el('div', { class: 'muted' }, 'Nothing owned yet'));
+}
+// The same, by institution: the six largest have a colour each and the rest share one, and the list
+// beside the ring names them all. A debt cannot be a slice, so it is left to a note underneath.
+function drawInstitutionSplit() {
+  const all = Object.entries(perBank.byBank).map(([id, list]) => ({ id, name: list[0].bank_name, value: list.reduce((t, a) => t + Math.max(a.balance, 0), 0), owed: list.reduce((t, a) => t - Math.min(a.balance, 0), 0) }));
+  const own = all.filter((i) => i.value > 0).sort((a, b) => b.value - a.value), total = own.reduce((t, i) => t + i.value, 0), box = $('split'), OTHER = 'var(--text-muted)';
+  $('split-note').textContent = '';
+  if (!total) return void box.replaceChildren(el('div', { class: 'empty' }, 'Nothing owned yet'));
+  const color = (n) => (n < 6 ? `var(--series-${n + 1})` : OTHER), rest = own.slice(6);
+  const parts = own.slice(0, 6).map((i, n) => ({ ...i, color: color(n) }));
+  if (rest.length) parts.push({ name: rest.length === 1 ? rest[0].name : `${rest.length} others`, value: rest.reduce((t, i) => t + i.value, 0), color: OTHER });
+  const share = (v) => { const p = (v / total) * 100; return p < 0.1 ? '<0.1%' : `${p.toFixed(1)}%`; };
+  box.replaceChildren(el('div', { class: 'pie' }, ring(parts, 'What you own, by institution', ringMiddle(total, 'by bank'))),
+    el('ul', {}, ...own.map((i, n) => el('li', {}, el('i', { class: 'key', style: `background:${color(n)}` }), ...named(i.id, i.name), el('b', {}, showAmounts ? money(i.value) : ''), el('span', { class: 'pc' }, share(i.value))))));
+  const owed = all.reduce((t, i) => t + i.owed, 0), most = [...all].sort((a, b) => b.owed - a.owed)[0];
+  $('split-note').textContent = `What you own at each, before anything owed.${owed ? ` Debts are not in it: ${((most.owed / owed) * 100).toFixed(1)}% of what you owe is with ${most.name}.` : ''}`;
 }
 
 // ---------- refreshing ----------
@@ -298,6 +331,8 @@ const post = (path, body) => api(path, { method: 'POST', headers: { 'content-typ
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 let lastSeenImport = null;   // null until the first look, so the first look does not count as a change
 
+// How many accounts the last refresh read. It is recorded as words ("11 accounts read"); anything else recorded is a message to show.
+const accountsRead = (i) => (i.last?.ok ? /^(\d+) accounts? read$/.exec(i.last.message ?? '')?.[1] ?? null : null);
 function standing(i) {   // one phrase for where an institution stands, with a mark that is not colour alone
   const p = i.progress;
   if (p?.state === 'queued' || p?.state === 'working') return [el('span', { class: 'mark' }, '… '), p.message || 'Working'];
@@ -307,7 +342,7 @@ function standing(i) {   // one phrase for where an institution stands, with a m
   if (p?.state === 'failed') return [el('span', { class: 'mark bad' }, '✕ '), p.message];
   if (!i.last) return [el('span', { class: 'muted' }, 'Never read')];
   const warnings = i.last.warnings ?? [];
-  return [el('span', { class: `mark ${i.last.ok && !warnings.length ? 'ok' : 'bad'}` }, i.last.ok ? (warnings.length ? '⚠ ' : '✓ ') : '✕ '), `${i.last.message} · ${ago(i.last.at)}`,
+  return [el('span', { class: `mark ${i.last.ok && !warnings.length ? 'ok' : 'bad'}` }, i.last.ok ? (warnings.length ? '⚠ ' : '✓ ') : '✕ '), [accountsRead(i) == null && i.last.message, ago(i.last.at), warnings.length && `${warnings.length} warning${warnings.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
     ...warnings.map((w) => el('div', { class: 'muted more' }, w))];
 }
 // The standing on one line, cut short; a click (or Enter) shows all of it, warnings too.
@@ -323,15 +358,15 @@ const openStanding = new Set();   // kept open across the table being redrawn
 
 function showStanding(st) {
   if (document.activeElement?.classList.contains('code-input')) return;   // you are typing a code: leave the table alone
-  $('ext-note').textContent = st.institutions.some((i) => i.readBy === 'extension') ? (st.extension ? `Browser extension ${st.extensionVersion ?? ''} connected.` : 'Browser extension not connected: open Chrome with the coincell extension loaded.') : '';
   table($('institutions'), [
-    { label: 'Institution', width: '24%', get: (r) => named(r.id, r.name) },
-    { label: 'Balance', width: '15%', num: true, title: 'What you have there, less what you owe there. The percentage is its share of everything you own, or, below zero, of everything you owe', get: (r) => {
+    { label: 'Institution', width: '19%', get: (r) => named(r.id, r.name) },
+    { label: 'Balance', width: '192px', num: true, title: 'What you have there, less what you owe there. The percentage is its share of everything you own, or, below zero, of everything you owe', get: (r) => {
       const mine = perBank.byBank[r.id];
       if (!mine?.length) return el('span', { class: 'muted' }, '–');
       const net = mine.reduce((s, a) => s + a.balance, 0);
       return withShare(money(net), net, net >= 0 ? perBank.owned : perBank.owed);
     } },
+    { label: 'Accounts read', width: '108px', num: true, get: (r) => accountsRead(r) ?? el('span', { class: 'muted' }, '–') },
     { label: 'Data as of', width: '12%', get: (r) => (r.asOf ? fmtDate(r.asOf, { month: 'short', day: 'numeric' }) : '–'), cls: 'muted' },
     { label: 'Last refresh', get: standingLine, cls: 'grow' },
     { label: '', width: '92px', num: true, get: (r) => { const b = el('button', { class: 'small', 'data-bank': r.id }, 'Refresh'); b.disabled = ['queued', 'working'].includes(r.progress?.state); return b; } },

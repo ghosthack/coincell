@@ -36,7 +36,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
   Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card, Marlow Pay (a wallet's card), Tidepool Exchange and Alder Invest (read with a key), Vesper Pay (a payment app) and Orchard Card (with savings). Their logins are shown on their own sign-in pages.
 - `npm run demo:sync`: read the demo institutions that need no extension (those read with a key, and the values entered by hand) from the command line.
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
-- `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
+- `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on, the holdings and cash flow pictures and their tables, and that every transaction takes one line.
 - `npm run demo:test-snapshot`: check that figures that cannot be read are left out with a warning, never stored as zero.
 - `npm run demo:test-migrations`: check that older databases are brought up to date, copied first, and that money is kept in whole cents.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.

@@ -55,7 +55,7 @@
   button:hover:not(:disabled) { border-color: var(--text-muted); }
   button:disabled { opacity: .55; cursor: default; }
   button.primary { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg { display: inline-flex; flex: none; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
   .seg button { border: 0; border-radius: 0; padding: 0 10px; height: 28px; color: var(--text-secondary); }
   .seg button[aria-pressed="true"] { background: var(--grid); color: var(--text-primary); font-weight: 600; }
   #status { font-size: 12px; color: var(--text-muted); max-width: 420px; text-align: right; }
@@ -72,11 +72,17 @@
   td { padding: 8px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
   tr:last-child td { border-bottom: 0; }
   td.wrap { white-space: normal; }
-  #institutions table { table-layout: fixed; min-width: 720px; }   /* set widths, so a long status cannot push the others about; a phone scrolls */
-  #institutions td { overflow: hidden; text-overflow: ellipsis; } #institutions th:first-child, #institutions td:first-child { padding-left: 0; } #institutions th:nth-child(3), #institutions td:nth-child(3) { padding-left: 24px; }
+  #institutions table { table-layout: fixed; min-width: 800px; }   /* set widths, so a long status cannot push the others about; a phone scrolls */
+  #institutions td { overflow: hidden; text-overflow: ellipsis; } #institutions th:first-child, #institutions td:first-child { padding-left: 0; } #institutions th:nth-child(4), #institutions td:nth-child(4) { padding-left: 24px; }
   .standing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; } .standing .more { display: none; }
   .standing.open { white-space: normal; } .standing.open .more { display: block; } .standing:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; border-radius: 3px; }
   .num { text-align: right; }
+  .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* One line to a row: set widths, and what is left goes to the description. A phone shows the icon alone for the institution, and scrolls. */
+  #transactions table { table-layout: fixed; min-width: 640px; } #transactions .inst { max-width: 100%; }
+  .txn-desc { display: flex; align-items: center; } .txn-desc > .cut:first-child { flex: 0 1000 auto; } .txn-desc .tag { flex: 0 1 auto; max-width: 60%; }   /* the description gives way before the label */
+  #txn-account { max-width: min(100%, 320px); text-overflow: ellipsis; }
+  @media (max-width: 560px) { #transactions table { min-width: 560px; } #transactions th:first-child { width: 36px !important; font-size: 0; } #transactions .inst .cut { display: none; } }
   .inst { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }   /* the icon centred on the name beside it */
   .fav { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; object-fit: contain; line-height: 1;
     background: var(--grid); color: var(--text-secondary); font-size: 10px; font-weight: 700; } img.fav { background: none; }
@@ -90,6 +96,11 @@
   .pie { display: flex; align-items: center; justify-content: center; padding: 12px; min-height: 0; }
   .pie svg { width: 100%; height: 100%; max-height: 220px; display: block; }
   .pie path { transition: opacity .12s; } .pie svg:hover path:not(:hover) { opacity: .55; }
+  /* What you own by institution: the ring, and beside it every one by name. */
+  #split { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 460px); gap: 16px 40px; align-items: center; } #split .pie { padding: 0; height: 220px; } #split .empty { grid-column: 1 / -1; }
+  #split ul { list-style: none; margin: 0; padding: 0; } #split li { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--grid); } #split li:last-child { border: 0; }
+  #split li .inst { min-width: 0; } #split li b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+  @media (max-width: 720px) { #split { grid-template-columns: minmax(0, 1fr); } }
   .tile .label i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
   .tile .label { font-size: 12px; color: var(--text-muted); }
   .tile .value { font-size: 22px; font-weight: 620; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
@@ -179,6 +190,12 @@
   #cards-dialog .cc { margin: 12px 0; }
   #cards-dialog select { width: 100%; }
   .cc-pickers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .cc-pickers input { display: block; width: 100%; height: 34px; padding: 3px; margin-top: 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-1); cursor: pointer; }
+  /* The holdings treemap (see holdings.js): pale tiles, so the writing on them is the page's own. */
+  .tm-tile { fill: color-mix(in srgb, var(--series-1) 30%, var(--surface-1)); } .tm-tile.cash { fill: color-mix(in srgb, var(--text-muted) 30%, var(--surface-1)); }
+  .tm-tile:hover { stroke: var(--text-primary); stroke-width: 1.5; } .viz text.tm-label { font-size: 12px; pointer-events: none; } .viz text.ink.tm-label { font-size: 11px; }
+  .tm-key { background: color-mix(in srgb, var(--series-1) 30%, var(--surface-1)); box-shadow: inset 0 0 0 1px var(--series-1); } .tm-key.cash { background: color-mix(in srgb, var(--text-muted) 30%, var(--surface-1)); box-shadow: inset 0 0 0 1px var(--text-muted); }
+  #holdings-note:empty, #cashflow-note:empty { display: none; }
+  .flow-month:hover rect, .flow-month:focus-visible rect { fill: var(--grid); } .flow-month:focus { outline: none; }
   .foot { margin-top: 10px; font-size: 13px; color: var(--text-secondary); }
 </style>
 </head>
@@ -226,8 +243,9 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Institutions</h2><span class="sub" id="ext-note"></span></div>
+    <div class="card-head"><h2>Institutions</h2><div class="seg" id="institutions-look" role="group" aria-label="Show institutions as"><button data-look="table">Table</button><button data-look="split">Pie</button></div></div>
     <div class="scroll" id="institutions"></div>
+    <div id="split-view" hidden><div id="split"></div><div class="foot" id="split-note"></div></div>
   </section>
 
 
@@ -243,13 +261,16 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Monthly cash flow</h2><span class="sub">Bank and card accounts. Moves between your own accounts are not counted as income or spending; mortgage interest and escrow are.</span></div>
-    <div class="scroll" id="cashflow"></div>
+    <div class="card-head"><h2>Monthly cash flow</h2><div class="seg" id="cashflow-look" role="group" aria-label="Show cash flow as"><button data-look="chart">Chart</button><button data-look="table">Table</button></div></div>
+    <div id="cashflow-chart-view"><div class="legend"><span><i class="key" style="background:var(--series-1)"></i>Income</span><span><i class="key" style="background:var(--series-2)"></i>Spending</span></div><div class="viz" id="cashflow-chart"></div><div class="foot" id="cashflow-note"></div></div>
+    <div class="scroll" id="cashflow" hidden></div>
+    <div class="foot">Bank and card accounts. Moves between your own accounts are not counted as income or spending; mortgage interest and escrow are.</div>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Holdings</h2><span class="sub" id="holdings-total"></span></div>
-    <div class="scroll" id="holdings"></div>
+    <div class="card-head"><h2>Holdings</h2><div class="controls"><span class="sub" id="holdings-total"></span><div class="seg" id="holdings-look" role="group" aria-label="Show holdings as"><button data-look="map">Treemap</button><button data-look="table">Table</button></div></div></div>
+    <div id="holdings-map-view"><div class="legend"><span><i class="key tm-key"></i>Securities</span><span><i class="key tm-key cash"></i>Cash</span></div><div class="viz" id="holdings-map"></div><div class="foot" id="holdings-note"></div></div>
+    <div class="scroll" id="holdings" hidden></div>
   </section>
 
   <section class="card">
@@ -367,5 +388,6 @@
 <script src="app.js"></script>
 <script src="charts.js"></script>
 <script src="insights.js"></script>
+<script src="holdings.js"></script>
 </body>
 </html>

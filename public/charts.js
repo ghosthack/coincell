@@ -57,6 +57,65 @@ function crosshair(svg, xs, top, bottom, onMove) {
   svg.addEventListener('pointerleave', () => { line.setAttribute('visibility', 'hidden'); hideTip(); });
 }
 
+/** An upright bar from y0 (the zero line, square) to y1 (its value, rounded). */
+function uprightBar(x, w, y0, y1, color) {
+  const r = Math.min(4, w / 2, Math.abs(y1 - y0)), dir = y1 <= y0 ? 1 : -1;
+  return s('path', { d: `M${x},${y0}V${y1 + dir * r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 + dir * r}V${y0}Z`, fill: color });
+}
+/** A switch between ways of showing the same thing, remembered in this browser. `panes`: { look: id of what it shows }, the first being what you get first. */
+function viewSwitch(box, key, panes) {
+  const show = (look) => {
+    for (const [l, id] of Object.entries(panes)) $(id).hidden = l !== look;
+    for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.look === look));
+  };
+  box.addEventListener('click', (e) => { const { look } = e.target.dataset; if (look) { localStorage.setItem(key, look); show(look); } });
+  const kept = localStorage.getItem(key);
+  show(kept in panes ? kept : Object.keys(panes)[0]);
+}
+/** Draw again when the box gets another width. (Drawing changes its height, which is no reason to.) */
+function onWidth(box, draw) {
+  let width = 0;
+  new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== width) { width = w; if (w) draw(); } }).observe(box);
+}
+
+// ---------- 0. money in and out, per month (Overview) ----------
+let flowMonths = [];   // oldest first
+function drawCashflowChart() {
+  const box = $('cashflow-chart');
+  hideTip();
+  $('cashflow-note').textContent = '';
+  if (!flowMonths.length) return empty(box, 'No transactions yet.');
+  const c = begin(box, 240);
+  if (!c) return;   // the tab or this view is out of sight
+  const { svg, W, H } = c, top = (rows) => Math.max(...rows.flatMap((r) => [r.income, r.spending]), 0);
+  // As many of the latest months as there is room for.
+  const fit = Math.max(1, Math.floor((W - 70) / 24)), rows = flowMonths.slice(-fit);
+  if (rows.length < flowMonths.length) $('cashflow-note').textContent = `The latest ${rows.length} of ${flowMonths.length} months. The table has them all.`;
+  const ticks = niceTicks(0, top(rows), 4), m = { t: 10, r: 10, b: 38, l: leftMargin(ticks) }, y = (v) => m.t + (1 - v / ticks.at(-1)) * (H - m.t - m.b);
+  svg.setAttribute('aria-label', 'Income and spending for each month. The table view has the figures.');
+  yAxis(svg, ticks, y, m.l, W - m.r);
+  const slot = (W - m.l - m.r) / rows.length, bw = Math.min(24, (slot - Math.min(14, slot * 0.35)) / 2), now = new Date(), current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const every = Math.ceil(34 / slot);   // names of months would run together on narrow slots
+  rows.forEach((r, i) => {
+    const cx = m.l + slot * (i + 0.5), [year, month] = r.month.split('-').map(Number), left = r.income - r.spending, soFar = r.month === current, of = (v) => (r.income ? ` · ${((Math.abs(v) / r.income) * 100).toFixed(0)}%` : '');
+    const value = (v, text) => (showAmounts ? text + of(v) : of(v).slice(3) ? `${/^[+−]?/.exec(text)[0]}${of(v).slice(3)}` : HIDDEN);
+    const group = s('g', { tabindex: 0, class: 'flow-month' }, s('rect', { x: cx - slot / 2, y: m.t, width: slot, height: H - m.t - m.b, fill: 'transparent' }),
+      uprightBar(cx - bw - 1, bw, y(0), y(Math.max(r.income, 0)), C(1)), uprightBar(cx + 1, bw, y(0), y(Math.max(r.spending, 0)), C(2)));
+    const tip = (ev) => showTip(ev, monthName(r.month) + (soFar ? ' (so far)' : '') + (showAmounts || !r.income ? '' : ', as a share of income'), [
+      ...(showAmounts ? [{ color: C(1), name: 'Income', value: money(r.income) }] : []), { color: C(2), name: 'Spending', value: value(r.spending, money(r.spending)) }, { name: left < 0 ? 'Overspent' : 'Left over', value: value(left, signed(left)) },
+      ...(r.loanPrincipal ? [{ name: 'Mortgage principal', value: value(r.loanPrincipal, money(r.loanPrincipal)) }] : []), ...(r.invested ? [{ name: 'Moved to investments', value: value(r.invested, money(r.invested)) }] : [])]);
+    group.addEventListener('pointermove', tip); group.addEventListener('pointerdown', tip); group.addEventListener('pointerleave', hideTip);
+    group.addEventListener('focus', () => { const b = group.getBoundingClientRect(); tip({ clientX: b.x + b.width / 2, clientY: b.y + 40 }); }); group.addEventListener('blur', hideTip);
+    svg.append(group);
+    if ((rows.length - 1 - i) % every === 0) svg.append(s('text', { x: cx, y: H - 22, 'text-anchor': 'middle' }, new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'short' }) + (soFar ? '*' : '')));
+    if (month === 1 || (i === 0 && (13 - month) * slot > 40)) svg.append(s('text', { x: cx, y: H - 7, 'text-anchor': 'middle' }, String(year)));
+  });
+}
+window.drawCashflow = (months) => { flowMonths = [...months].sort((a, b) => a.month.localeCompare(b.month)); drawCashflowChart(); };
+viewSwitch($('institutions-look'), 'institutionsView', { table: 'institutions', split: 'split-view' });
+viewSwitch($('cashflow-look'), 'cashflowView', { chart: 'cashflow-chart-view', table: 'cashflow' });
+onWidth($('cashflow-chart'), drawCashflowChart);
+
 // ---------- 1. net worth by type (Overview) ----------
 const NW_PARTS = [['cash', 'Cash', 1], ['investments', 'Investments', 2], ['retirement', 'Retirement', 3], ['property', 'Property', 4], ['loans', 'Mortgage', 5], ['cards', 'Cards', 6]], OWED = new Set(['loans', 'cards']);
 // Which of them are switched off, remembered in this browser. The legend's names are the switches.
@@ -153,10 +212,7 @@ function drawSavedMarket(d) {
   const y = (v) => m.t + (1 - (v - ticks[0]) / (ticks.at(-1) - ticks[0])) * (H - m.t - m.b);
   yAxis(svg, ticks, y, m.l, W - m.r);
   const slot = (W - m.l - m.r) / rows.length, bw = Math.min(24, (slot - 14) / 2);
-  const column = (x, v, color) => { // rounded at the data end, square at the zero line
-    const y0 = y(0), y1 = y(v), r = Math.min(4, Math.abs(y1 - y0)), dir = v >= 0 ? 1 : -1;
-    return s('path', { d: `M${x},${y0}V${y1 + dir * r}Q${x},${y1} ${x + r},${y1}H${x + bw - r}Q${x + bw},${y1} ${x + bw},${y1 + dir * r}V${y0}Z`, fill: color });
-  };
+  const column = (x, v, color) => uprightBar(x, bw, y(0), y(v), color);
   rows.forEach((r, i) => {
     const cx = m.l + slot * (i + 0.5), thisMonth = r.month === (d.asOf ?? '').slice(0, 7);
     const group = s('g', { tabindex: 0 }, column(cx - bw - 1, r.saved, C(1)), column(cx + 1, r.market, C(2)),

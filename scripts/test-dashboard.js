@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { bridgeLog } from './bridge-log.js';
+import { bridgeLog, extensionKey } from './bridge-log.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-dash-'));
-const server = spawn('node', ['src/server.js'], { env: { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_DATA: tmp }, stdio: ['ignore', 'pipe', 'inherit'] });
+const server = spawn('node', ['src/server.js'], { env: { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: tmp }, stdio: ['ignore', 'pipe', 'inherit'] });
 let bad = 0, browser;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
 try {
@@ -62,17 +62,106 @@ try {
   check('institutions: the balance is the sum of its accounts', shown.startsWith(new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(net)), [shown, net]);
   await p.evaluate(() => localStorage.removeItem('figures')); await p.reload(); await p.locator('#institutions table').waitFor();
   check('institutions: with amounts hidden, only a share', /^\d+\.\d%$/.test(await p.locator('#institutions tr', { hasText: 'Harborline' }).locator('td').nth(1).innerText()), await p.locator('#institutions tr', { hasText: 'Harborline' }).locator('td').nth(1).innerText());
+  // A balance in the millions with its share is the widest thing there: none of it may be cut off.
+  const roomy = await p.evaluate(() => { const was = [showAmounts, perBank]; showAmounts = true; perBank = { byBank: { harborline: [{ balance: -8888888.88 }] }, owned: 1, owed: 8888888.88 }; showStanding(latest);
+    const c = document.querySelector('#institutions tbody td:nth-child(2)'), out = [c.innerText, c.scrollWidth, c.clientWidth]; [showAmounts, perBank] = was; showStanding(latest); return out; });
+  check('institutions: a balance in the millions fits, with its share', /8,888,888\.88/.test(roomy[0]) && /100\.0%/.test(roomy[0]) && roomy[1] <= roomy[2], roomy);
+  const standingOf = (last) => p.evaluate((last) => { showStanding({ ...latest, institutions: [{ id: 'harborline', name: 'Harborline Bank', readBy: 'extension', asOf: '2026-12-20', last }] }); return [...document.querySelectorAll('#institutions tbody td')].slice(2, 5).map((c) => c.innerText.split('\n')[0]); }, last);
+  const at = new Date().toISOString(), good = await standingOf({ ok: true, at, message: '11 accounts read', warnings: [] }), warned = await standingOf({ ok: true, at, message: '1 account read', warnings: ['Something is off.'] }), broke = await standingOf({ ok: false, at, message: 'The site is down', warnings: [] });
+  check('institutions: accounts read and last refresh are columns of their own', good[0] === '11' && good[2] === '✓ just now' && warned[0] === '1' && warned[2] === '⚠ just now · 1 warning' && broke[0] === '–' && broke[2] === '✕ The site is down · just now', [good, warned, broke]);
+  if (process.argv[2]) { await p.reload(); await p.locator('#institutions table').waitFor(); await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions-real.png' }); }
+  await standingOf({ ok: true, at, message: '1 account read', warnings: [] });
+  const quietWidths = await p.locator('#institutions th').evaluateAll((all) => all.map((h) => Math.round(h.getBoundingClientRect().width)));
   await p.evaluate((long) => showStanding({ ...latest, institutions: [{ id: 'harborline', name: 'Harborline Bank', readBy: 'extension', asOf: '2026-12-20', last: { ok: true, at: new Date().toISOString(), message: long, warnings: ['First warning', 'Second warning'] } }, { id: 'kestrel', name: 'Kestrel Card', readBy: 'extension', progress: { state: 'failed', message: long } }] }), long);
   const inst = () => p.locator('#institutions').evaluate((t) => ({ heads: [...t.querySelectorAll('th')].map((h) => h.textContent).join(), rows: [...t.querySelectorAll('tbody tr')].map((r) => Math.round(r.getBoundingClientRect().height)), wide: t.scrollWidth <= t.clientWidth + 1 }));
   const shut = await inst();
-  check('institutions: no "Read through" column, and a balance for each', !/Read through/.test(shut.heads) && /^Institution,Balance,Data as of,Last refresh,/.test(shut.heads), shut.heads);
+  check('institutions: no "Read through" column, and a balance for each', !/Read through/.test(shut.heads) && /^Institution,Balance,Accounts read,Data as of,Last refresh,/.test(shut.heads), shut.heads);
   const widths = await p.locator('#institutions th').evaluateAll((all) => all.map((h) => Math.round(h.getBoundingClientRect().width)));
-  check('institutions: the columns keep their share of the width, whatever the messages say', widths[0] > widths[1] && widths[1] > 100 && widths[2] > 80 && widths[3] > widths[0], widths);
+  check('institutions: the columns keep their share of the width, whatever the messages say', JSON.stringify(widths) === JSON.stringify(quietWidths) && widths[4] > widths[0], [widths, quietWidths]);
   check('institutions: long messages and warnings stay on one line, inside the table', shut.rows.every((h) => h < 50) && shut.wide && !await p.getByText('First warning').isVisible(), shut);
   if (process.argv[2]) { await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions.png' }); await p.setViewportSize({ width: 390, height: 800 }); await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions-phone.png' }); await p.setViewportSize({ width: 1200, height: 900 }); }
   await p.locator('#institutions .standing').first().click();
   const open = await inst();
   check('institutions: a click shows all of it, warnings too', open.rows[0] > 60 && open.rows[1] < 50 && await p.getByText('First warning').isVisible(), open);
+  // Holdings: a treemap first, a table a switch away. VTI and cash are each in two accounts; one account has a long tail of tiny holdings.
+  const hold = (symbol, value, more) => ({ symbol, name: `${symbol} Fund`, value, ...more });
+  await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'harborline', snapshot: { accounts: [
+    { id: 'stocks', name: 'Brokerage', type: 'investment', balance: 90000, holdings: [hold('VTI', 60000, { costBasis: 40000 }), hold('CASH', 20000, { assetType: 'Cash' }), hold('BND', 10010), hold('OWED', -10)] },
+    { id: 'ira', name: 'Managed', type: 'retirement', balance: 60000, holdings: [hold('AAA', 39000), hold('VTI', 15000), hold('CASH', 5000, { assetType: 'Cash' }), ...Array.from({ length: 200 }, (_, i) => hold(`T${i}`, 5))] }] } }) });
+  await p.reload(); await p.locator('#holdings-map rect').first().waitFor();
+  const map = () => p.locator('#holdings-map').evaluate((b) => ({ tiles: [...b.querySelectorAll('rect')].map((r) => ({ cash: r.classList.contains('cash'), area: (+r.getAttribute('width') + 2) * (+r.getAttribute('height') + 2), right: +r.getAttribute('x') + +r.getAttribute('width'), bottom: +r.getAttribute('y') + +r.getAttribute('height') })), text: [...b.querySelectorAll('text')].map((t) => t.textContent), w: b.clientWidth, h: b.querySelector('svg').clientHeight }));
+  const m = await map();
+  check('holdings: the treemap comes first', await p.locator('#holdings-map').isVisible() && !await p.locator('#holdings').isVisible());
+  check('holdings: tiny ones are folded into one tile', m.tiles.length === 5 && m.tiles.filter((t) => t.cash).length === 1, m.tiles.length);
+  const [vti, cashTile] = [Math.max(...m.tiles.map((t) => t.area)), m.tiles.find((t) => t.cash).area];
+  check('holdings: one tile for what is in two accounts, and three times the value is three times the area', Math.abs(vti / cashTile - 3) < 0.15, vti / cashTile);
+  check('holdings: every tile is inside the picture', m.tiles.every((t) => t.right <= m.w + 0.5 && t.bottom <= m.h + 0.5), m);
+  check('holdings: named by symbol, with shares and no amounts', m.text.filter((t) => t === 'VTI').length === 1 && m.text.includes('50.0%') && !m.text.some((t) => /\$/.test(t)), m.text);
+  check('holdings: one that is owed is mentioned, not drawn', /^1 holding is worth nothing or less/.test(await p.locator('#holdings-note').innerText()));
+  await p.locator('#holdings-map rect').first().hover();
+  const onTile = await p.locator('.viztip').innerText();
+  check('holdings: pointing at a tile says which accounts it is in, still without amounts', /VTI Fund/.test(onTile) && /50\.0%/.test(onTile) && /Brokerage\s+40\.0%/.test(onTile) && /Managed\s+10\.0%/.test(onTile) && !/\$/.test(onTile), onTile);
+  if (process.argv[2]) { await p.locator('section', { has: p.locator('#holdings-map') }).screenshot({ path: process.argv[2] + '/holdings.png' }); }
+  await p.locator('#holdings-look [data-look="table"]').click(); await p.reload(); await p.locator('#holdings table').waitFor();
+  check('holdings: the table is a switch away, and remembered', await p.locator('#holdings tbody tr').count() === 207 && !await p.locator('#holdings-map').isVisible());
+  await p.locator('#holdings-look [data-look="map"]').click(); await p.locator('#holdings-map rect').first().waitFor();
+  check('holdings: and back, drawn again', (await map()).tiles.length === 5);
+  // Transactions: institution with its icon, then the account, and never more than a line to a row.
+  const txn = (id, description, more) => ({ id, date: day(2), description, amount: -12.5, ...more });
+  await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'harborline', snapshot: { accounts: [
+    { id: 'cash', name: 'Everyday Checking With A Rather Long Name', type: 'cash', balance: 20000, transactions: [txn('short', 'NOODLE HOUSE'), txn('long', `ACH WITHDRAWAL ${'EXAMPLE UTILITY COMPANY WEB PAYMENT '.repeat(6)}$45.10`), txn('pay', `PAYMENT ${'THANK YOU '.repeat(12)}`, { amount: -77.77, date: day(3) }), txn('old', 'LAST YEAR', { date: '2024-03-05' })] },
+    { id: 'card', name: 'Signature Rewards Card', type: 'credit', balance: -900, transactions: [txn('got', 'PAYMENT RECEIVED', { amount: 77.77, date: day(3) })] },
+    { id: 'stocks', name: 'Brokerage', type: 'investment', balance: 90000, transactions: [txn('div', 'DIVIDEND RECEIVED', { amount: 9, category: 'Dividend' })] }] } }) });
+  await p.reload(); await p.locator('#transactions table').waitFor();
+  const flowNow = () => p.locator('#cashflow-chart').evaluate((b) => ({ months: b.querySelectorAll('.flow-month').length, text: [...b.querySelectorAll('text')].map((t) => t.textContent), svg: b.querySelectorAll('svg').length }));
+  const txns = () => p.locator('#transactions').evaluate((t) => ({ heads: [...t.querySelectorAll('th')].map((h) => h.textContent).join(), rows: [...t.querySelectorAll('tbody tr')].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), cells: [...r.cells].map((c) => c.textContent), icon: Boolean(r.cells[0].querySelector('.fav')), title: r.querySelector('.txn-desc').title })), fits: t.scrollWidth <= t.clientWidth + 1 }));
+  const listed = await txns(), longRow = listed.rows.find((r) => /EXAMPLE UTILITY/.test(r.cells[3]));
+  check('transactions: institution, account, date, description, amount', listed.heads === 'Institution,Account,Date,Description,Amount' && listed.rows.every((r) => r.icon && /Harborline Bank$/.test(r.cells[0])), listed.heads);
+  check('transactions: every row is one line, whatever the description', listed.rows.length === 6 && new Set(listed.rows.map((r) => r.h)).size === 1 && listed.rows[0].h < 45 && listed.fits, listed.rows.map((r) => r.h));
+  check('transactions: the whole description on pointing, its amounts still hidden', longRow.title.length > 200 && !/45\.10/.test(longRow.title), longRow.title);
+  check('transactions: a matched payment still says where it went', listed.rows.some((r) => /Card payment → Signature Rewards Card/.test(r.cells[3])), listed.rows.map((r) => r.cells[3]));
+  if (process.argv[2]) await p.locator('section', { has: p.locator('#transactions') }).screenshot({ path: process.argv[2] + '/transactions.png' });
+  await p.setViewportSize({ width: 390, height: 800 });
+  check('transactions: one line on a phone too', new Set((await txns()).rows.map((r) => r.h)).size === 1);
+  check('transactions: the account picker stays inside the card on a phone', await p.locator('#txn-account').evaluate((e) => e.getBoundingClientRect().right <= e.closest('section').getBoundingClientRect().right - 15));
+  if (process.argv[2]) await p.locator('section', { has: p.locator('#transactions') }).screenshot({ path: process.argv[2] + '/transactions-phone.png' });
+  await p.setViewportSize({ width: 1200, height: 900 });
+  // Cash flow: a chart first, a table a switch away. Two and a half years, with one month overspent.
+  const monthOf = (back) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; };
+  await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'pinecrest', snapshot: { accounts: [{ id: 'flow', name: 'Flow', type: 'cash', balance: 100,
+    transactions: Array.from({ length: 30 }, (_, i) => [txn(`in${i}`, 'PAYROLL', { date: monthOf(i), amount: 5000 }), txn(`out${i}`, 'RENT', { date: monthOf(i), amount: i === 1 ? -6000 : -2000 - 50 * i })]).flat() }] } }) });
+  await p.reload(); await p.locator('.flow-month').first().waitFor();
+  const flow = await flowNow();
+  check('cash flow: the chart comes first, with every month where there is room', flow.months >= 30 && await p.locator('#cashflow-chart').isVisible() && !await p.locator('#cashflow').isVisible(), flow.months);
+  check('cash flow: no amounts while they are hidden', !flow.text.some((t) => /\$/.test(t)), flow.text);
+  await p.locator('.flow-month').nth(flow.months - 2).hover();
+  const spent = await p.locator('.viztip').innerText();
+  check('cash flow: pointing at a month says what was overspent, as a share of income', /as a share of income/.test(spent) && /Spending\s+120%/.test(spent) && /Overspent\s+−20%/.test(spent) && !/\$/.test(spent), spent);
+  const flowShot = (name) => process.argv[2] && p.locator('section', { has: p.locator('#cashflow-chart') }).screenshot({ path: `${process.argv[2]}/${name}.png` });
+  await flowShot('flow');
+  await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(300);
+  const small = await flowNow();
+  check('cash flow: a phone gets the latest months that fit, and is told so', small.months >= 8 && small.months < 20 && small.svg === 1 && /^The latest \d+ of \d+ months/.test(await p.locator('#cashflow-note').innerText()), small.months);
+  await flowShot('flow-phone'); await p.setViewportSize({ width: 1200, height: 900 });
+  await p.evaluate(() => localStorage.setItem('figures', 'amounts')); await p.reload(); await p.locator('.flow-month').first().waitFor(); await p.emulateMedia({ colorScheme: 'dark' }); await flowShot('flow-dark'); await p.emulateMedia({ colorScheme: 'light' });
+  check('cash flow: with amounts, the scale has them', (await flowNow()).text.some((t) => /\$/.test(t)));
+  await p.locator('#cashflow-look [data-look="table"]').click(); await p.reload(); await p.locator('#cashflow table').waitFor();
+  check('cash flow: the table is a switch away, and remembered', !await p.locator('#cashflow-chart').isVisible() && await p.locator('#cashflow tbody tr').count() >= 30);
+  // Institutions: the table first (its buttons are there), a ring of what you own a switch away.
+  for (const [i, bank] of ['kestrel', 'copperleaf', 'meridian', 'juniper', 'sierra', 'willow', 'marlow'].entries()) await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank, snapshot: { accounts: [{ id: 'a', name: 'Savings', type: 'cash', balance: 40000 / (i + 1) }, ...(i ? [] : [{ id: 'l', name: 'Loan', type: 'loan', balance: -500000 }])] } }) });
+  await p.evaluate(() => localStorage.removeItem('figures')); await p.reload(); await p.locator('#institutions table').waitFor();
+  check('institutions: the table comes first', await p.locator('#institutions').isVisible() && !await p.locator('#split').isVisible());
+  await p.locator('#institutions-look [data-look="split"]').click(); await p.reload(); await p.locator('#split path').first().waitFor();
+  const split = await p.evaluate(() => ({ slices: document.querySelectorAll('#split path').length, colours: new Set([...document.querySelectorAll('#split path')].map((x) => x.getAttribute('fill'))).size, list: [...document.querySelectorAll('#split li')].map((l) => l.innerText.replace(/\s+/g, ' ')), note: document.getElementById('split-note').textContent }));
+  const adds = split.list.reduce((t, l) => t + Number(/([\d.]+)%/.exec(l)[1]), 0);
+  check('institutions: the pie is a switch away, and remembered; six colours and one for the rest', split.slices === 7 && split.colours === 7, split);
+  check('institutions: every one is named, their shares make a whole, and no amounts', split.list.length > 7 && Math.abs(adds - 100) < 0.6 && !split.list.some((l) => /\$/.test(l)), [adds, split.list]);
+  check('institutions: a debt is not a slice, and is mentioned', /Debts are not in it: \d+\.\d% of what you owe is with Kestrel Card/.test(split.note), split.note);
+  const splitShot = (name) => process.argv[2] && p.locator('section', { has: p.locator('#split') }).screenshot({ path: `${process.argv[2]}/${name}.png` });
+  check('institutions: the list beside the pie reaches the right edge', await p.locator('#split ul').evaluate((u) => Math.abs(u.getBoundingClientRect().right - document.getElementById('split-view').getBoundingClientRect().right) < 1));
+  await splitShot('split'); await p.setViewportSize({ width: 390, height: 800 }); await splitShot('split-phone');
+  check('switches: none is squeezed on a phone', await p.locator('.seg').evaluateAll((all) => all.filter((x) => x.clientWidth).every((x) => x.scrollWidth <= x.clientWidth))); await p.setViewportSize({ width: 1200, height: 900 });
+  await p.locator('#institutions-look [data-look="table"]').click();
   await p.locator('#settings').click();
   const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8')), said = await p.locator('#version').innerText();
   check('settings: says which coincell is running', said.startsWith(`coincell ${version}`) && /extension not connected$/.test(said) && await p.locator('#version').isVisible(), said);
