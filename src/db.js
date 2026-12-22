@@ -31,7 +31,9 @@ db.exec(`
 try { db.exec('ALTER TABLE transactions ADD COLUMN principal REAL'); } catch { /* already there */ }
 try { db.exec('ALTER TABLE holdings ADD COLUMN asset_type TEXT'); } catch { /* already there */ }
 
-const num = (v) => (v == null || Number.isNaN(Number(v)) ? null : Number(v));
+// A number, or null for anything that is not one. Blank text is not zero, though Number('') says so.
+const num = (v) => ((typeof v === 'number' || (typeof v === 'string' && v.trim())) && Number.isFinite(Number(v)) ? Number(v) : null);
+const TYPES = ['cash', 'investment', 'retirement', 'property', 'credit', 'loan'];
 
 /**
  * Store one snapshot from a bank adapter. Shape:
@@ -46,6 +48,10 @@ const num = (v) => (v == null || Number.isNaN(Number(v)) ? null : Number(v));
  *     history?: [{ date, balance }] }] }     // past balances, used only to fill gaps
  * `balance` is the account's contribution to net worth: debts are negative.
  * Transaction amounts follow the same rule: money leaving or a card purchase is negative.
+ *
+ * An account without an id, a readable balance or a known type refuses the whole snapshot. A holding
+ * or transaction whose value cannot be read is left out, never stored as zero.
+ * Returns plain-language warnings about what was left out, empty when nothing was.
  */
 export function saveSnapshot(bankId, snap) {
   const date = snap.date ?? today();
@@ -63,22 +69,29 @@ export function saveSnapshot(bankId, snap) {
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, description = excluded.description,
     amount = excluded.amount, category = excluded.category, principal = excluded.principal`);
 
+  const warnings = [];
   db.exec('BEGIN');
   try {
     for (const a of snap.accounts ?? []) {
       if (a.id == null || num(a.balance) == null) throw new Error(`Account needs id and numeric balance: ${JSON.stringify(a.name ?? a.id)}`);
+      if (!TYPES.includes(a.type)) throw new Error(`Account ${JSON.stringify(a.name ?? a.id)} needs a type, one of ${TYPES.join(', ')}; it came with ${JSON.stringify(a.type) ?? 'none'}`);
+      const leftOut = (n, what, field) => { if (n) warnings.push(`${a.name ?? a.id}: ${n} ${what}${n === 1 ? '' : 's'} left out, as the ${field} could not be read.`); };
       const id = `${bankId}:${a.id}`;
-      upAccount.run(id, bankId, String(a.name ?? a.id), a.type ?? 'cash', a.currency ?? 'USD', a.mask ?? null, num(a.dueAmount), a.dueDate ?? null, num(a.creditLimit), num(a.rate));
+      upAccount.run(id, bankId, String(a.name ?? a.id), a.type, a.currency ?? 'USD', a.mask ?? null, num(a.dueAmount), a.dueDate ?? null, num(a.creditLimit), num(a.rate));
       upBalance.run(id, date, num(a.balance));
       for (const h of a.history ?? []) if (h.date < date && num(h.balance) != null) fillBalance.run(id, h.date, num(h.balance));
       if (a.holdings) {
         delHoldings.run(id, date);
-        for (const h of a.holdings) {
-          insHolding.run(id, date, String(h.symbol), h.name ?? null, num(h.quantity), num(h.price), num(h.value) ?? 0, num(h.costBasis), h.assetType ?? null);
+        const readable = a.holdings.filter((h) => num(h.value) != null);
+        leftOut(a.holdings.length - readable.length, 'holding', 'value');
+        for (const h of readable) {
+          insHolding.run(id, date, String(h.symbol), h.name ?? null, num(h.quantity), num(h.price), num(h.value), num(h.costBasis), h.assetType ?? null);
         }
       }
       const seen = new Map();
-      for (const t of a.transactions ?? []) {
+      const transactions = (a.transactions ?? []).filter((t) => num(t.amount) != null);
+      leftOut((a.transactions?.length ?? 0) - transactions.length, 'transaction', 'amount');
+      for (const t of transactions) {
         let tid = t.id;
         if (tid == null) {
           // No bank-provided id: hash the content, numbering identical rows so they don't collapse.
@@ -87,7 +100,7 @@ export function saveSnapshot(bankId, snap) {
           seen.set(key, n);
           tid = createHash('sha256').update(`${key}|${n}`).digest('hex').slice(0, 24);
         }
-        upTxn.run(`${id}:${tid}`, id, t.date, String(t.description ?? ''), num(t.amount) ?? 0, t.category ?? null, num(t.principal));
+        upTxn.run(`${id}:${tid}`, id, t.date, String(t.description ?? ''), num(t.amount), t.category ?? null, num(t.principal));
       }
     }
     db.exec('COMMIT');
@@ -95,6 +108,7 @@ export function saveSnapshot(bankId, snap) {
     db.exec('ROLLBACK');
     throw e;
   }
+  return warnings;
 }
 
 /** When each institution last delivered, and how it went. */

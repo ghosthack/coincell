@@ -9,9 +9,10 @@ export const state = { running: false, bank: null, startedAt: null, log: [], las
 async function syncOne(bank, log) {
   const result = await bank.sync({ log });
   const snaps = Array.isArray(result) ? result : [result];
-  for (const s of snaps) saveSnapshot(bank.id, s);
+  const warnings = snaps.flatMap((s) => saveSnapshot(bank.id, s));
+  for (const w of warnings) log(`WARNING ${w}`);
   await fetchFavicon(bank).catch((e) => log(`(its icon could not be fetched: ${e.message})`));
-  return snaps.at(-1)?.accounts?.length ?? 0;
+  return { n: snaps.at(-1)?.accounts?.length ?? 0, warnings };
 }
 
 /** Sync one institution, or every registered one in turn with bankId "all". */
@@ -28,9 +29,9 @@ export async function runSync(bankId) {
     for (const bank of banks) {
       const log = (msg) => { state.log.push(`${bank.name}: ${msg}`); console.log(`[${bank.id}] ${msg}`); };
       try {
-        const n = await syncOne(bank, log);
+        const { n, warnings } = await syncOne(bank, log);
         accounts += n;
-        recordImport(bank.id, true, `${n} account${n === 1 ? '' : 's'} read`);
+        recordImport(bank.id, true, `${n} account${n === 1 ? '' : 's'} read`, warnings);
       } catch (e) {
         recordImport(bank.id, false, e.message.split('\n')[0]);
         log(`Failed: ${e.message.split('\n')[0]}`);

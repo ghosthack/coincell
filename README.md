@@ -37,6 +37,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:sync`: read the demo institutions that need no extension (those read with a key, and the values entered by hand) from the command line.
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
+- `npm run demo:test-snapshot`: check that figures that cannot be read are left out with a warning, never stored as zero.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.
 - `npm run demo:verify`: after **Refresh all**, compare what was scraped with what the fake institutions really hold.
 - `npm run demo:test-apple`: check how Apple's answers are turned into accounts.

@@ -228,7 +228,7 @@ const server = http.createServer(async (req, res) => {
       if (!known) return json(res, 400, { error: `This coincell does not have an institution called "${bank}"` });
       if (!Array.isArray(snapshot?.accounts)) return json(res, 400, { error: 'Nothing to import' });
       const warnings = compareWithLastTime(bankSummary(bank, snapshot).filter((b) => !(snapshot.drop ?? []).includes(b.id)), snapshot);
-      saveSnapshot(bank, snapshot);
+      warnings.push(...saveSnapshot(bank, snapshot));
       const removed = Array.isArray(snapshot.drop) ? removeAccounts(bank, snapshot.drop) : 0;
       if (removed) console.log(`[${bank}] removed ${removed} accounts that belong to other institutions`);
       const linked = linkTransfers();
