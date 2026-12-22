@@ -337,6 +337,8 @@ function showStanding(st) {
     { label: '', width: '92px', num: true, get: (r) => { const b = el('button', { class: 'small', 'data-bank': r.id }, 'Refresh'); b.disabled = ['queued', 'working'].includes(r.progress?.state); return b; } },
   ], st.institutions, 'No institutions yet.');
   latest = st;
+  if (st.app) $('version').textContent = [`coincell ${st.app.version}${st.app.commit ? ` (${st.app.commit}, ${fmtDate(st.app.date, { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}`,
+    st.extension && st.extensionVersion ? `extension ${st.extensionVersion}` : 'extension not connected'].join(' · ');
   // Settings: one row per institution the extension can sign in to.
   table($('logins'), [
     // Two columns, so it fits a phone: the name with its details underneath, and the button.

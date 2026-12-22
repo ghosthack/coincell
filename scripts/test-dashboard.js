@@ -73,6 +73,11 @@ try {
   await p.locator('#institutions .standing').first().click();
   const open = await inst();
   check('institutions: a click shows all of it, warnings too', open.rows[0] > 60 && open.rows[1] < 50 && await p.getByText('First warning').isVisible(), open);
+  await p.locator('#settings').click();
+  const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8')), said = await p.locator('#version').innerText();
+  check('settings: says which coincell is running', said.startsWith(`coincell ${version}`) && /extension not connected$/.test(said) && await p.locator('#version').isVisible(), said);
+  console.log(`     ${said}`);
+  if (process.argv[2]) await p.screenshot({ path: process.argv[2] + '/settings.png' });
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');

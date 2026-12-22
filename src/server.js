@@ -1,5 +1,6 @@
 import http from 'node:http';
 import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +41,15 @@ const readBody = (req) => new Promise((resolve, reject) => {
 // The version of the extension in this folder. An extension loaded from here that is running an
 // older one reloads itself, since Chrome does not pick up changed files by itself.
 const extensionOnDisk = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'extension', 'manifest.json'), 'utf8')).version; } catch { return null; } };
+
+// What is running, for Settings. Read once at start: the files may move on while this process does not.
+const VERSION = (() => {
+  const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  try {
+    const [commit, date] = execFileSync('git', ['log', '-1', '--format=%h %cs'], { cwd: ROOT, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(' ');
+    return { version, commit, date };
+  } catch { return { version, commit: null, date: null }; }   // no git, or a copy without its history
+})();
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -183,7 +193,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === 'GET /api/status') {
       const { asOf, last } = getImports(), ext = extension();
-      return json(res, 200, { extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
+      return json(res, 200, { app: VERSION, extension: ext.connected, extensionVersion: ext.version, active: active() || state.running, loginStore: storeName, codesInbox: DEMO ? codesInbox().address : getSettings().codesInbox ?? '',
         institutions: BANKS.map((b) => ({ id: b.id, name: b.name, asOf: asOf.get(b.id) ?? null, last: last.get(b.id) ?? null, progress: progressBy[b.id] ?? null, canSignIn: ext.signIn.includes(b.id), usesKey: Boolean(b.usesKey), keyForm: b.keyForm, loginSavedAt: b.usesKey || ext.signIn.includes(b.id) ? loginSavedAt(b.id) : null, makesCodes: ext.signIn.includes(b.id) && makesCodes(b.id), inbox: DEMO ? '' : siteInbox(b.id),
           readBy: ext.sites.includes(b.id) || b.viaExtension ? 'extension' : 'file' })) });
     }
