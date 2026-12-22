@@ -51,7 +51,7 @@ const named = (bank, name) => [el('span', { class: 'inst' }, favicons[bank] ? el
 function table(target, columns, rows, emptyText) {
   target.replaceChildren();
   if (!rows.length) return target.append(el('div', { class: 'empty' }, emptyText));
-  const head = el('tr', {}, ...columns.map((c) => el('th', { class: c.num ? 'num' : null, title: c.title ?? null }, c.label)));
+  const head = el('tr', {}, ...columns.map((c) => el('th', { class: c.num ? 'num' : null, title: c.title ?? null, style: c.width ? `width:${c.width}` : null }, c.label)));
   const body = rows.map((r) => el('tr', {}, ...columns.map((c) => el('td', { class: [c.num && 'num', c.cls].filter(Boolean).join(' ') || null }, ...[c.get(r)].flat()))));
   target.append(el('table', {}, el('thead', {}, head), el('tbody', {}, ...body)));
 }
@@ -192,6 +192,8 @@ async function load() {
   const b = overview.breakdown;
   const partly = accounts.filter((a) => a.type === 'investment' && a.cash_part > 0).length;   // paid into: its cash counts as cash
   const owned = b.cash + b.investments + b.retirement + b.property, owed = -(b.cards + b.loans);
+  perBank = { byBank: Object.groupBy(accounts, (a) => a.bank), owned, owed };
+  if (latest) showStanding(latest);   // its balance column comes from here
   const pcOwned = (v) => (owned ? `${((Math.abs(v) / owned) * 100).toFixed(1)}%` : HIDDEN);
   const ofOwned = (v) => (showAmounts && owned ? `${pcOwned(v)} · ` : '');   // the ring beside the tiles says what the shares are of
   $('tiles').replaceChildren(...[
@@ -323,10 +325,16 @@ function showStanding(st) {
   if (document.activeElement?.classList.contains('code-input')) return;   // you are typing a code: leave the table alone
   $('ext-note').textContent = st.institutions.some((i) => i.readBy === 'extension') ? (st.extension ? `Browser extension ${st.extensionVersion ?? ''} connected.` : 'Browser extension not connected: open Chrome with the coincell extension loaded.') : '';
   table($('institutions'), [
-    { label: 'Institution', get: (r) => named(r.id, r.name) },
-    { label: 'Data as of', get: (r) => (r.asOf ? fmtDate(r.asOf, { month: 'short', day: 'numeric' }) : '–'), cls: 'muted' },
+    { label: 'Institution', width: '24%', get: (r) => named(r.id, r.name) },
+    { label: 'Balance', width: '15%', num: true, title: 'What you have there, less what you owe there. The percentage is its share of everything you own, or, below zero, of everything you owe', get: (r) => {
+      const mine = perBank.byBank[r.id];
+      if (!mine?.length) return el('span', { class: 'muted' }, '–');
+      const net = mine.reduce((s, a) => s + a.balance, 0);
+      return withShare(money(net), net, net >= 0 ? perBank.owned : perBank.owed);
+    } },
+    { label: 'Data as of', width: '12%', get: (r) => (r.asOf ? fmtDate(r.asOf, { month: 'short', day: 'numeric' }) : '–'), cls: 'muted' },
     { label: 'Last refresh', get: standingLine, cls: 'grow' },
-    { label: '', num: true, get: (r) => { const b = el('button', { class: 'small', 'data-bank': r.id }, 'Refresh'); b.disabled = ['queued', 'working'].includes(r.progress?.state); return b; } },
+    { label: '', width: '92px', num: true, get: (r) => { const b = el('button', { class: 'small', 'data-bank': r.id }, 'Refresh'); b.disabled = ['queued', 'working'].includes(r.progress?.state); return b; } },
   ], st.institutions, 'No institutions yet.');
   latest = st;
   // Settings: one row per institution the extension can sign in to.
@@ -378,7 +386,7 @@ $('logins').addEventListener('click', (e) => { if (e.target.dataset.login) askLo
 // ---------- saved logins ----------
 // A login typed here goes to coincell on this computer and from there only to the extension, to be
 // filled in on that institution's own sign-in page. It is never shown again, here or anywhere.
-let latest = null, loginFor = null;
+let latest = null, loginFor = null, perBank = { byBank: {}, owned: 0, owed: 0 };
 const DEFAULT = '_default';   // the row for the default inbox, which has no login of its own
 function askLogin(id) {
   hideAll();

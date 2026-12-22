@@ -56,10 +56,18 @@ try {
   if (process.argv[2]) await p.locator('#accounts').screenshot({ path: process.argv[2] + '/accounts.png' });
   // Institutions: no "Read through" column, and a long message or warning stays on one line until clicked.
   const long = 'A very long message about what happened, '.repeat(6);
+  await p.evaluate(() => localStorage.setItem('figures', 'amounts')); await p.reload(); await p.locator('#institutions table').waitFor();
+  const net = await p.evaluate(() => [...document.querySelectorAll('#accounts tbody tr')].filter((r) => /Harborline/.test(r.children[0].textContent)).reduce((s, r) => s + Number(r.children.at?.(-1)?.textContent ?? [...r.children].at(-1).textContent.replace(/[^0-9.\-−]/g, '').replace('−', '-').split('.').slice(0, 2).join('.').replace(/(\.\d{2}).*/, '$1')), 0));
+  const shown = await p.locator('#institutions tr', { hasText: 'Harborline' }).locator('td').nth(1).innerText();
+  check('institutions: the balance is the sum of its accounts', shown.startsWith(new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(net)), [shown, net]);
+  await p.evaluate(() => localStorage.removeItem('figures')); await p.reload(); await p.locator('#institutions table').waitFor();
+  check('institutions: with amounts hidden, only a share', /^\d+\.\d%$/.test(await p.locator('#institutions tr', { hasText: 'Harborline' }).locator('td').nth(1).innerText()), await p.locator('#institutions tr', { hasText: 'Harborline' }).locator('td').nth(1).innerText());
   await p.evaluate((long) => showStanding({ ...latest, institutions: [{ id: 'harborline', name: 'Harborline Bank', readBy: 'extension', asOf: '2026-12-20', last: { ok: true, at: new Date().toISOString(), message: long, warnings: ['First warning', 'Second warning'] } }, { id: 'kestrel', name: 'Kestrel Card', readBy: 'extension', progress: { state: 'failed', message: long } }] }), long);
   const inst = () => p.locator('#institutions').evaluate((t) => ({ heads: [...t.querySelectorAll('th')].map((h) => h.textContent).join(), rows: [...t.querySelectorAll('tbody tr')].map((r) => Math.round(r.getBoundingClientRect().height)), wide: t.scrollWidth <= t.clientWidth + 1 }));
   const shut = await inst();
-  check('institutions: no "Read through" column', !/Read through/.test(shut.heads) && /Last refresh/.test(shut.heads), shut.heads);
+  check('institutions: no "Read through" column, and a balance for each', !/Read through/.test(shut.heads) && /^Institution,Balance,Data as of,Last refresh,/.test(shut.heads), shut.heads);
+  const widths = await p.locator('#institutions th').evaluateAll((all) => all.map((h) => Math.round(h.getBoundingClientRect().width)));
+  check('institutions: the columns keep their share of the width, whatever the messages say', widths[0] > widths[1] && widths[1] > 100 && widths[2] > 80 && widths[3] > widths[0], widths);
   check('institutions: long messages and warnings stay on one line, inside the table', shut.rows.every((h) => h < 50) && shut.wide && !await p.getByText('First warning').isVisible(), shut);
   if (process.argv[2]) { await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions.png' }); await p.setViewportSize({ width: 390, height: 800 }); await p.locator('#institutions').screenshot({ path: process.argv[2] + '/institutions-phone.png' }); await p.setViewportSize({ width: 1200, height: 900 }); }
   await p.locator('#institutions .standing').first().click();

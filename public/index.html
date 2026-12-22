@@ -72,7 +72,8 @@
   td { padding: 8px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
   tr:last-child td { border-bottom: 0; }
   td.wrap { white-space: normal; }
-  td.grow { width: 100%; max-width: 0; min-width: 180px; }   /* takes the room that is left, and no more; on a phone the table scrolls */
+  #institutions table { table-layout: fixed; min-width: 720px; }   /* set widths, so a long status cannot push the others about; a phone scrolls */
+  #institutions td { overflow: hidden; text-overflow: ellipsis; } #institutions th:first-child, #institutions td:first-child { padding-left: 0; } #institutions th:nth-child(3), #institutions td:nth-child(3) { padding-left: 24px; }
   .standing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; } .standing .more { display: none; }
   .standing.open { white-space: normal; } .standing.open .more { display: block; } .standing:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; border-radius: 3px; }
   .num { text-align: right; }
