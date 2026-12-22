@@ -22,6 +22,7 @@
     "demo:test-recorder": "node scripts/test-recorder.js",
     "demo:test-cards": "node scripts/test-cards.js",
     "demo:test-snapshot": "node scripts/test-snapshot.js",
+    "demo:test-migrations": "node scripts/test-migrations.js",
     "demo:test-bridge": "node scripts/test-bridge.js",
     "demo:test-signin": "node scripts/test-signin.js",
     "demo:test-extension": "node scripts/test-extension.js",

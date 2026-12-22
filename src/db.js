@@ -1,38 +1,20 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { dataPath, today } from './paths.js';
+import { migrate } from './migrations.js';
 
-const db = new DatabaseSync(dataPath('coincell.sqlite'));
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS accounts (
-    id TEXT PRIMARY KEY, bank TEXT NOT NULL, name TEXT NOT NULL,
-    type TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', mask TEXT,
-    due_amount REAL, due_date TEXT, credit_limit REAL, rate REAL
-  );
-  CREATE TABLE IF NOT EXISTS balances (
-    account_id TEXT NOT NULL, date TEXT NOT NULL, balance REAL NOT NULL,
-    PRIMARY KEY (account_id, date)
-  );
-  CREATE TABLE IF NOT EXISTS holdings (
-    account_id TEXT NOT NULL, date TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT,
-    quantity REAL, price REAL, value REAL NOT NULL, cost_basis REAL, asset_type TEXT,
-    PRIMARY KEY (account_id, date, symbol)
-  );
-  CREATE TABLE IF NOT EXISTS transactions (
-    id TEXT PRIMARY KEY, account_id TEXT NOT NULL, date TEXT NOT NULL,
-    description TEXT NOT NULL, amount REAL NOT NULL, category TEXT,
-    transfer_id TEXT, principal REAL
-  );
-  CREATE INDEX IF NOT EXISTS transactions_date ON transactions (date DESC);
-  CREATE TABLE IF NOT EXISTS imports (bank TEXT PRIMARY KEY, at TEXT NOT NULL, ok INTEGER NOT NULL, message TEXT, warnings TEXT);
-`);
-
-try { db.exec('ALTER TABLE transactions ADD COLUMN principal REAL'); } catch { /* already there */ }
-try { db.exec('ALTER TABLE holdings ADD COLUMN asset_type TEXT'); } catch { /* already there */ }
+const file = dataPath('coincell.sqlite');
+const db = new DatabaseSync(file);
+db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL');
+const copy = migrate(db, file);
+if (copy) console.log(`The database was brought up to date. As it was before: ${copy}`);
 
 // A number, or null for anything that is not one. Blank text is not zero, though Number('') says so.
 const num = (v) => ((typeof v === 'number' || (typeof v === 'string' && v.trim())) && Number.isFinite(Number(v)) ? Number(v) : null);
+// Money is stored, added up and compared as whole cents, in columns named *_cents. Everything outside
+// this file speaks dollars: cents() on the way in, dollars() on the way out, once the adding is done.
+const cents = (v) => { const n = num(v); return n == null ? null : Math.sign(n) * Math.round(Math.abs(n) * 100) + 0; };   // + 0 turns -0 into 0
+const dollars = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => (k.endsWith('_cents') ? [k.slice(0, -6), v == null ? null : v / 100] : [k, v])));
 const TYPES = ['cash', 'investment', 'retirement', 'property', 'credit', 'loan'];
 
 /**
@@ -55,19 +37,19 @@ const TYPES = ['cash', 'investment', 'retirement', 'property', 'credit', 'loan']
  */
 export function saveSnapshot(bankId, snap) {
   const date = snap.date ?? today();
-  const upAccount = db.prepare(`INSERT INTO accounts (id, bank, name, type, currency, mask, due_amount, due_date, credit_limit, rate)
+  const upAccount = db.prepare(`INSERT INTO accounts (id, bank, name, type, currency, mask, due_amount_cents, due_date, credit_limit_cents, rate)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
     name = excluded.name, type = excluded.type, currency = excluded.currency, mask = excluded.mask,
-    due_amount = excluded.due_amount, due_date = excluded.due_date, credit_limit = excluded.credit_limit, rate = excluded.rate`);
-  const fillBalance = db.prepare('INSERT OR IGNORE INTO balances (account_id, date, balance) VALUES (?, ?, ?)');
-  const upBalance = db.prepare(`INSERT INTO balances (account_id, date, balance) VALUES (?, ?, ?)
-    ON CONFLICT(account_id, date) DO UPDATE SET balance = excluded.balance`);
+    due_amount_cents = excluded.due_amount_cents, due_date = excluded.due_date, credit_limit_cents = excluded.credit_limit_cents, rate = excluded.rate`);
+  const fillBalance = db.prepare('INSERT OR IGNORE INTO balances (account_id, date, balance_cents) VALUES (?, ?, ?)');
+  const upBalance = db.prepare(`INSERT INTO balances (account_id, date, balance_cents) VALUES (?, ?, ?)
+    ON CONFLICT(account_id, date) DO UPDATE SET balance_cents = excluded.balance_cents`);
   const delHoldings = db.prepare('DELETE FROM holdings WHERE account_id = ? AND date = ?');
   const insHolding = db.prepare(`INSERT OR REPLACE INTO holdings
-    (account_id, date, symbol, name, quantity, price, value, cost_basis, asset_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const upTxn = db.prepare(`INSERT INTO transactions (id, account_id, date, description, amount, category, principal)
+    (account_id, date, symbol, name, quantity, price, value_cents, cost_basis_cents, asset_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const upTxn = db.prepare(`INSERT INTO transactions (id, account_id, date, description, amount_cents, category, principal_cents)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, description = excluded.description,
-    amount = excluded.amount, category = excluded.category, principal = excluded.principal`);
+    amount_cents = excluded.amount_cents, category = excluded.category, principal_cents = excluded.principal_cents`);
 
   const warnings = [];
   db.exec('BEGIN');
@@ -77,15 +59,15 @@ export function saveSnapshot(bankId, snap) {
       if (!TYPES.includes(a.type)) throw new Error(`Account ${JSON.stringify(a.name ?? a.id)} needs a type, one of ${TYPES.join(', ')}; it came with ${JSON.stringify(a.type) ?? 'none'}`);
       const leftOut = (n, what, field) => { if (n) warnings.push(`${a.name ?? a.id}: ${n} ${what}${n === 1 ? '' : 's'} left out, as the ${field} could not be read.`); };
       const id = `${bankId}:${a.id}`;
-      upAccount.run(id, bankId, String(a.name ?? a.id), a.type, a.currency ?? 'USD', a.mask ?? null, num(a.dueAmount), a.dueDate ?? null, num(a.creditLimit), num(a.rate));
-      upBalance.run(id, date, num(a.balance));
-      for (const h of a.history ?? []) if (h.date < date && num(h.balance) != null) fillBalance.run(id, h.date, num(h.balance));
+      upAccount.run(id, bankId, String(a.name ?? a.id), a.type, a.currency ?? 'USD', a.mask ?? null, cents(a.dueAmount), a.dueDate ?? null, cents(a.creditLimit), num(a.rate));
+      upBalance.run(id, date, cents(a.balance));
+      for (const h of a.history ?? []) if (h.date < date && num(h.balance) != null) fillBalance.run(id, h.date, cents(h.balance));
       if (a.holdings) {
         delHoldings.run(id, date);
         const readable = a.holdings.filter((h) => num(h.value) != null);
         leftOut(a.holdings.length - readable.length, 'holding', 'value');
         for (const h of readable) {
-          insHolding.run(id, date, String(h.symbol), h.name ?? null, num(h.quantity), num(h.price), num(h.value), num(h.costBasis), h.assetType ?? null);
+          insHolding.run(id, date, String(h.symbol), h.name ?? null, num(h.quantity), num(h.price), cents(h.value), cents(h.costBasis), h.assetType ?? null);
         }
       }
       const seen = new Map();
@@ -100,7 +82,7 @@ export function saveSnapshot(bankId, snap) {
           seen.set(key, n);
           tid = createHash('sha256').update(`${key}|${n}`).digest('hex').slice(0, 24);
         }
-        upTxn.run(`${id}:${tid}`, id, t.date, String(t.description ?? ''), num(t.amount), t.category ?? null, num(t.principal));
+        upTxn.run(`${id}:${tid}`, id, t.date, String(t.description ?? ''), cents(t.amount), t.category ?? null, cents(t.principal));
       }
     }
     db.exec('COMMIT');
@@ -134,11 +116,11 @@ export function bankSummary(bankId, snapshot) {
   const recent = today(d);
   const counted = db.prepare('SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? AND date >= ?');
   return db.prepare(`SELECT a.id, a.name, a.type,
-      (SELECT balance FROM balances WHERE account_id = a.id ORDER BY date DESC LIMIT 1) AS balance,
+      (SELECT balance_cents FROM balances WHERE account_id = a.id ORDER BY date DESC LIMIT 1) AS balance_cents,
       (SELECT COUNT(*) FROM holdings h WHERE h.account_id = a.id AND h.date = (SELECT MAX(date) FROM holdings WHERE account_id = a.id)) AS holdings
     FROM accounts a WHERE a.bank = ?`).all(bankId).map((r) => {
     const id = r.id.slice(bankId.length + 1);
-    return { ...r, id, transactions: counted.get(r.id, since.get(id) ?? recent).n, recent: counted.get(r.id, recent).n };
+    return { ...dollars(r), id, transactions: counted.get(r.id, since.get(id) ?? recent).n, recent: counted.get(r.id, recent).n };
   });
 }
 
@@ -160,30 +142,33 @@ export function removeAccounts(bankId, ids) {
 
 export function getAccounts() {
   const spendable = spendableCash();
-  const latest = db.prepare('SELECT date, description, amount FROM transactions WHERE account_id = ? ORDER BY date DESC, id LIMIT 1');
-  return db.prepare(`SELECT a.*, b.balance, b.date AS as_of FROM accounts a
+  const latest = db.prepare('SELECT date, description, amount_cents FROM transactions WHERE account_id = ? ORDER BY date DESC, id LIMIT 1');
+  return db.prepare(`SELECT a.*, b.balance_cents, b.date AS as_of FROM accounts a
     JOIN balances b ON b.account_id = a.id
       AND b.date = (SELECT MAX(date) FROM balances WHERE account_id = a.id)
     ORDER BY CASE a.type WHEN 'cash' THEN 1 WHEN 'credit' THEN 2 WHEN 'investment' THEN 3 WHEN 'retirement' THEN 4 WHEN 'property' THEN 5 ELSE 6 END, a.bank, a.name`).all()
-    .map((a) => ({ ...a, cash_part: a.type === 'cash' ? a.balance : spendable.get(a.id)?.(a.as_of, a.balance) ?? 0, ...(a.type === 'credit' ? { last_txn: latest.get(a.id) ?? null } : {}) }));
+    .map((a) => {
+      const last = a.type === 'credit' ? latest.get(a.id) : null;
+      return { ...dollars({ ...a, cash_part_cents: a.type === 'cash' ? a.balance_cents : spendable.get(a.id)?.(a.as_of, a.balance_cents) ?? 0 }), ...(a.type === 'credit' ? { last_txn: last ? dollars(last) : null } : {}) };
+    });
 }
 
 /**
  * The cash inside investment accounts you are paid into: it is there to spend, so it counts as cash and
  * the rest of the account as investments. "Paid into" means at least two paychecks in the last year.
  * Gives, per such account, a function from a day and the account's value then to its cash that day:
- * today's cash, less everything that came in or went out since.
+ * today's cash, less everything that came in or went out since. Values in and out are cents.
  */
-export function spendableCash() {
+function spendableCash() {
   const since = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10), out = new Map();
   const paid = db.prepare(`SELECT t.account_id AS id, t.description, t.transfer_id FROM transactions t JOIN accounts a ON a.id = t.account_id
-    WHERE a.type = 'investment' AND t.category = 'Deposit' AND t.amount > 0 AND t.date > ?`).all(since).filter((t) => !t.transfer_id && /payroll|salary|direct dep/i.test(t.description));
+    WHERE a.type = 'investment' AND t.category = 'Deposit' AND t.amount_cents > 0 AND t.date > ?`).all(since).filter((t) => !t.transfer_id && /payroll|salary|direct dep/i.test(t.description));
   for (const id of new Set(paid.map((t) => t.id))) {
     if (paid.filter((t) => t.id === id).length < 2) continue;
-    const held = db.prepare('SELECT symbol, value, asset_type FROM holdings WHERE account_id = ? AND date = (SELECT MAX(date) FROM holdings WHERE account_id = ?)').all(id, id);
-    const now = held.filter((h) => h.symbol === 'CASH' || /^cash\b|money market/i.test(h.asset_type ?? '')).reduce((s, h) => s + h.value, 0);
-    const moves = db.prepare('SELECT date, SUM(amount) AS amount FROM transactions WHERE account_id = ? GROUP BY date').all(id);
-    out.set(id, (date, value) => Math.max(0, Math.min(value, now - moves.reduce((s, m) => (m.date > date ? s + m.amount : s), 0))));
+    const held = db.prepare('SELECT symbol, value_cents, asset_type FROM holdings WHERE account_id = ? AND date = (SELECT MAX(date) FROM holdings WHERE account_id = ?)').all(id, id);
+    const now = held.filter((h) => h.symbol === 'CASH' || /^cash\b|money market/i.test(h.asset_type ?? '')).reduce((s, h) => s + h.value_cents, 0);
+    const moves = db.prepare('SELECT date, SUM(amount_cents) AS amount_cents FROM transactions WHERE account_id = ? GROUP BY date').all(id);
+    out.set(id, (date, value) => Math.max(0, Math.min(value, now - moves.reduce((s, m) => (m.date > date ? s + m.amount_cents : s), 0))));
   }
   return out;
 }
@@ -198,21 +183,21 @@ export function spendableCash() {
 const COVERAGE = 0.9;
 const GROUP = { cash: 'cash', investment: 'investments', retirement: 'retirement', property: 'property', credit: 'cards', loan: 'loans' };
 
-function history() {
+function history() {   // in cents
   const types = new Map(db.prepare('SELECT id, type FROM accounts').all().map((a) => [a.id, a.type]));
-  const rows = db.prepare('SELECT account_id, date, balance FROM balances ORDER BY date').all();
+  const rows = db.prepare('SELECT account_id, date, balance_cents FROM balances ORDER BY date').all();
   const first = new Map(), latest = new Map(), known = new Map();
-  for (const r of rows) { if (!first.has(r.account_id)) first.set(r.account_id, r); latest.set(r.account_id, r.balance); known.set(r.account_id, (known.get(r.account_id) ?? 0) + 1); }
+  for (const r of rows) { if (!first.has(r.account_id)) first.set(r.account_id, r); latest.set(r.account_id, r.balance_cents); known.set(r.account_id, (known.get(r.account_id) ?? 0) + 1); }
   const total = [...latest.values()].reduce((s, v) => s + Math.abs(v), 0);
   const dates = [...new Set(rows.map((r) => r.date))];
   const starts = [...first.values()].sort((x, y) => x.date.localeCompare(y.date));
   let covered = 0, start = dates[0] ?? null;
   for (const f of starts) { covered += Math.abs(latest.get(f.account_id)); if (!total || covered / total >= COVERAGE) { start = f.date; break; } }
   const held = [...first.values()].filter((f) => f.date > start);   // shown at their earliest value until their own history begins
-  const current = new Map(held.map((f) => [f.account_id, f.balance])), days = [];
+  const current = new Map(held.map((f) => [f.account_id, f.balance_cents])), days = [];
   for (let i = 0; i < rows.length;) {
     const date = rows[i].date;
-    for (; i < rows.length && rows[i].date === date; i++) current.set(rows[i].account_id, rows[i].balance);
+    for (; i < rows.length && rows[i].date === date; i++) current.set(rows[i].account_id, rows[i].balance_cents);
     if (date >= start) days.push({ date, balances: new Map(current) });
   }
   // For the note under the chart: accounts with a single known value, which is all some institutions give.
@@ -221,16 +206,18 @@ function history() {
 
 /** Net worth per day. */
 export function getNetWorth() {
-  return history().days.map(({ date, balances }) => ({ date, value: [...balances.values()].reduce((s, v) => s + v, 0) }));
+  return history().days.map(({ date, balances }) => ({ date, value: [...balances.values()].reduce((s, v) => s + v, 0) / 100 }));
 }
+
+const inDollars = (sums) => Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, v / 100]));
 
 /** Net worth per day split into cash / investments / retirement / property / loans / cards (the last two are negative). */
 export function getNetWorthByType() {
   const { days, types } = history(), spendable = spendableCash();
   return days.map(({ date, balances }) => {
-    const p = { date, cash: 0, investments: 0, retirement: 0, property: 0, loans: 0, cards: 0 };
+    const p = { cash: 0, investments: 0, retirement: 0, property: 0, loans: 0, cards: 0 };
     for (const [id, bal] of balances) { const cash = spendable.get(id)?.(date, bal) ?? 0; p.cash += cash; p[GROUP[types.get(id)] ?? 'cash'] += bal - cash; }
-    return p;
+    return { date, ...inDollars(p) };
   });
 }
 
@@ -244,7 +231,7 @@ export function getHoldings() {
   return db.prepare(`SELECT h.*, a.name AS account_name FROM holdings h
     JOIN accounts a ON a.id = h.account_id
     WHERE h.date = (SELECT MAX(date) FROM holdings WHERE account_id = h.account_id)
-    ORDER BY h.value DESC`).all();
+    ORDER BY h.value_cents DESC`).all().map(dollars);
 }
 
 export function getTransactions({ account, limit = 200 } = {}) {
@@ -255,16 +242,16 @@ export function getTransactions({ account, limit = 200 } = {}) {
     LEFT JOIN transactions o ON o.id = t.transfer_id LEFT JOIN accounts oa ON oa.id = o.account_id
     ${account ? 'WHERE t.account_id = ?' : ''}
     ORDER BY t.date DESC, t.id LIMIT ?`;
-  return account ? db.prepare(sql).all(account, lim) : db.prepare(sql).all(lim);
+  return (account ? db.prepare(sql).all(account, lim) : db.prepare(sql).all(lim)).map(dollars);
 }
 
 /** Every transaction with its account and, for a matched transfer, the account on the other side. */
 export function allTransactions() {
   return db.prepare(`SELECT t.*, a.name AS account_name, a.type AS account_type, a.bank, a.mask,
-      oa.name AS other_account, oa.type AS other_type, o.principal AS other_principal
+      oa.name AS other_account, oa.type AS other_type, o.principal_cents AS other_principal_cents
     FROM transactions t JOIN accounts a ON a.id = t.account_id
     LEFT JOIN transactions o ON o.id = t.transfer_id LEFT JOIN accounts oa ON oa.id = o.account_id
-    ORDER BY t.date, t.id`).all();
+    ORDER BY t.date, t.id`).all().map(dollars);
 }
 
 const TRADES = new Set(['Buy', 'Sell', 'Dividend', 'Interest', 'Fee', 'Tax']); // activity inside an account, never one side of a transfer
@@ -283,13 +270,12 @@ const TRADES = new Set(['Buy', 'Sell', 'Dividend', 'Interest', 'Fee', 'Tax']); /
  * Linked pairs are not counted as income or spending.
  */
 export function linkTransfers() {
-  const rows = db.prepare(`SELECT t.id, t.account_id, t.date, t.amount, t.category, t.description, a.bank, a.mask, a.type
+  const rows = db.prepare(`SELECT t.id, t.account_id, t.date, t.amount_cents, t.category, t.description, a.bank, a.mask, a.type
     FROM transactions t JOIN accounts a ON a.id = t.account_id
     WHERE t.transfer_id IS NULL ORDER BY t.date, t.id`).all().filter((r) => !TRADES.has(r.category));
   const arrivals = new Map();
-  for (const r of rows) if (r.amount > 0) {
-    const k = Math.round(r.amount * 100);
-    arrivals.set(k, [...(arrivals.get(k) ?? []), r]);
+  for (const r of rows) if (r.amount_cents > 0) {
+    arrivals.set(r.amount_cents, [...(arrivals.get(r.amount_cents) ?? []), r]);
   }
   const mentions = (t, other) => { const d = t.description.toLowerCase(); return d.includes(other.bank.toLowerCase()) || (other.mask && d.includes(other.mask)); };
   const link = db.prepare('UPDATE transactions SET transfer_id = ? WHERE id = ?');
@@ -298,9 +284,9 @@ export function linkTransfers() {
   // Pass 1 links only pairs where one side names the other; pass 2 links whatever still fits.
   for (const needHint of [true, false]) {
     for (const out of rows) {
-      if (out.amount >= 0 || used.has(out.id)) continue;
+      if (out.amount_cents >= 0 || used.has(out.id)) continue;
       let best = null;
-      for (const inn of arrivals.get(Math.round(-out.amount * 100)) ?? []) {
+      for (const inn of arrivals.get(-out.amount_cents) ?? []) {
         if (used.has(inn.id) || inn.account_id === out.account_id) continue;
         const gap = Math.round((Date.parse(inn.date) - Date.parse(out.date)) / 86_400_000);
         const earliest = out.type === 'cash' && (inn.type === 'credit' || inn.type === 'loan') ? -5 : -1;
@@ -329,11 +315,11 @@ export const brokerageAsBank = (t, type) => type === 'investment' && !ownMove(t)
 
 /** Month-by-month money in and out of bank and card accounts, with own-account moves separated out. */
 export function getCashflow() {
-  const rows = db.prepare(`SELECT substr(t.date, 1, 7) AS month, t.amount, t.transfer_id, t.category, t.description, a.type, oa.type AS other_type, o.principal AS other_principal
+  const rows = db.prepare(`SELECT substr(t.date, 1, 7) AS month, t.amount_cents AS amount, t.transfer_id, t.category, t.description, a.type, oa.type AS other_type, o.principal_cents AS other_principal
     FROM transactions t JOIN accounts a ON a.id = t.account_id
     LEFT JOIN transactions o ON o.id = t.transfer_id LEFT JOIN accounts oa ON oa.id = o.account_id
     WHERE a.type IN ('cash', 'credit', 'investment')`).all().filter((r) => r.type !== 'investment' || brokerageAsBank(r, r.type));
-  const months = new Map();
+  const months = new Map();   // in cents, like the rows
   for (const r of rows) {
     const m = months.get(r.month) ?? { month: r.month, income: 0, spending: 0, cardPayments: 0, invested: 0, loanPrincipal: 0 };
     months.set(r.month, m);
@@ -347,5 +333,5 @@ export function getCashflow() {
     }
     else if (r.amount < 0 && (r.other_type === 'investment' || r.other_type === 'retirement')) m.invested -= r.amount;
   }
-  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month)).map(({ month, ...sums }) => ({ month, ...inDollars(sums) }));
 }

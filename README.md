@@ -38,6 +38,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
 - `npm run demo:test-dashboard`: check that the net worth chart's parts switch off and on.
 - `npm run demo:test-snapshot`: check that figures that cannot be read are left out with a warning, never stored as zero.
+- `npm run demo:test-migrations`: check that older databases are brought up to date, copied first, and that money is kept in whole cents.
 - `npm run demo:test-bridge`: check that a site waiting its turn is not reported as missed.
 - `npm run demo:verify`: after **Refresh all**, compare what was scraped with what the fake institutions really hold.
 - `npm run demo:test-apple`: check how Apple's answers are turned into accounts.
@@ -155,6 +156,7 @@ show the simplest cases: reading the pages, asking the site's data service, and 
 ## Where things live
 
 - `.data/coincell.sqlite`: all synced data. It stays on this machine and is git-ignored. Treat `.data/` like a password file.
+- `.data/coincell.before-schema-*.sqlite`: the database as it was before an update changed its layout (the steps are in `src/migrations.js`). Holds the same private data; delete it once you are happy.
 - `.data-demo/`: the same for demo mode. Safe to delete at any time.
 - You sign in on the bank's own page in your own Chrome. A login you choose to save is kept in the macOS Keychain, never in this folder.
 - The server listens on 127.0.0.1 only.

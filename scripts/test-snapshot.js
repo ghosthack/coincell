@@ -10,8 +10,8 @@ const db = new DatabaseSync(path.join(process.env.COINCELL_DATA, 'coincell.sqlit
 let bad = 0;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)}`}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const amounts = () => db.prepare('SELECT description, amount FROM transactions ORDER BY description').all().map((t) => [t.description, t.amount]);
-const values = () => db.prepare('SELECT symbol, value FROM holdings ORDER BY symbol').all().map((h) => [h.symbol, h.value]);
+const amounts = () => db.prepare('SELECT description, amount_cents FROM transactions ORDER BY description').all().map((t) => [t.description, t.amount_cents / 100]);
+const values = () => db.prepare('SELECT symbol, value_cents FROM holdings ORDER BY symbol').all().map((h) => [h.symbol, h.value_cents / 100]);
 const tx = (id, amount) => ({ id, date: '2026-01-05', description: id, amount });
 const refusal = (account) => { try { saveSnapshot('demo', { accounts: [{ id: 'fine', name: 'Fine', type: 'cash', balance: 1 }, account] }); return null; } catch (e) { return e.message; } };
 const stored = (id) => db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE id = ?').get(`demo:${id}`).n;
