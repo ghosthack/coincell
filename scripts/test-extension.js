@@ -4,11 +4,14 @@
 //   3. press the extension's "Send all open sites" button
 //   4. check what arrived against what the fake sites really hold (scripts/verify-fake.js)
 //   5. record one site and check the recording holds its layout but none of its values
-// It has four parts, each from a fresh start, which run at the same time. One alone: node scripts/test-extension.js send
-//   send     the list above
-//   plain    a password that is only set, never typed, is refused where it should be
-//   signin   with every login saved, one refresh signs in to all of them
-//   refused  a wrong password, a code entered on the site itself, and what may be saved or read
+// It has parts, each from a fresh start, which run at the same time. One alone: node scripts/test-extension.js send
+//   send       the list above
+//   refresh a  the dashboard asks and the extension reads, for one group of sites (a, b or c)
+//   plain      a password that is only set, never typed, is refused where it should be
+//   signin a   with every login saved, one refresh signs in to a group of sites by itself (a, b or c)
+//   refused    a wrong password, a code entered on the site itself, and what may be saved or read
+// The extension reads one site at a time, as it does for you; the groups are how the tests read
+// several at once: one browser each. They are balanced by how long each site's sign-in takes.
 // Run with: npm run demo:test-extension
 import { ownPorts } from './own-ports.js';   // first: it gives this test its own ports
 import { spawn, spawnSync } from 'node:child_process';
@@ -24,8 +27,12 @@ import { bridgeLog, extensionKey, giveKey } from './bridge-log.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-ext-'));
 const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data'), COINCELL_ORCHARD_AUTOLOGIN: '1' };   // Orchard's page signs itself in after 2 s, as you would
-const PARTS = ['send', 'plain', 'signin', 'refused'], part = process.argv[2], wants = (p) => part === p;
+const PARTS = ['send', 'refresh', 'plain', 'signin', 'refused'], part = process.argv[2], wants = (p) => part === p;
 if (!PARTS.includes(part)) throw new Error(`name a part: ${PARTS.join(', ')} (npm test runs them all)`);
+const GROUPS = { a: ['juniper', 'harborline', 'willow'], b: ['pinecrest', 'copperleaf', 'meridian', 'kestrel'], c: ['lakeshore', 'vesper', 'marlow', 'sierra', 'orchard'] };
+const group = GROUPS[process.argv[3]], has = (id) => group?.includes(id);
+if (['refresh', 'signin'].includes(part) && !group) throw new Error(`name a group of sites: ${part} ${Object.keys(GROUPS).join(', ')}`);
+const PORTS = { harborline: 4701, kestrel: 4702, copperleaf: 4703, meridian: 4704, lakeshore: 4705, pinecrest: 4708, juniper: 4709, orchard: 4710, sierra: 4711, willow: 4712, marlow: 4713, vesper: 4715 };
 const fail = (msg) => { console.error(`FAIL ${msg}`); process.exitCode = 1; };
 
 const demo = spawn('node', ['scripts/demo.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -49,7 +56,7 @@ try {
     4704: async (t) => { await t.locator('#username').pressSequentially('demo'); await t.click('#next'); await t.fill('#password', 'meridian-demo'); await t.click('#log-in'); await t.fill('#code', await t.locator('#demo-code').innerText()); await t.click('#verify'); await t.waitForSelector('#portfolio'); },
     4708: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'pinecrest-demo'); await t.click('#sign-in'); await t.click('[data-how=app]'); await t.waitForSelector('.account-tile'); },
     4709: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'juniper-demo'); await t.click('#sign-in'); await t.click('way-row[how=email]'); await t.click('#otp-input-0'); await t.keyboard.type((await (await fetch('http://localhost:4706/newest')).text()).match(/one-time code is (\d{8})/)[1]); await t.click('#verify'); await t.waitForSelector('.b-card-name'); },
-    4710: async (t) => { await t.fill('#account', 'demo'); await t.fill('#password', 'orchard-demo'); await t.click('#sign-in'); await t.waitForSelector('.card-balance'); },
+    4710: async (t) => { await t.waitForSelector('.card-balance'); },   // its page signs itself in after 2 s here (COINCELL_ORCHARD_AUTOLOGIN), as you would
     4711: async (t) => { await t.fill('#eliloUserID', 'demo'); await t.fill('#eliloPassword', 'sierra-demo'); await t.click('#loginSubmit'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4712: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'willow-demo'); await t.click('#login'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4713: async (t) => { await t.fill('#email', 'demo'); await t.click('#btnNext'); await t.fill('#password', 'marlow-demo'); await t.click('#btnLogin'); await t.waitForSelector('#wallet-ready', { state: 'attached' }); },
@@ -57,20 +64,30 @@ try {
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
   const tabs = {};
+  // Log in to several sites at once, each in its own tab. Harborline and Juniper read their codes from
+  // the newest mail in the one inbox, so those two take turns.
+  const START = { 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/', 4713: 'signin', 4715: 'signin' };
+  let mail = Promise.resolve();
+  const byMail = (fn) => { const turn = mail.then(fn); mail = turn.catch(() => {}); return turn; };
+  const logInTo = (ports) => Promise.all(ports.map(async (port) => {
+    const t = tabs[port] ??= await context.newPage();
+    const go = async () => { await t.goto(`http://localhost:${port}/${START[port] ?? 'login'}`); await logins[port](t); };
+    await (['4701', '4709'].includes(String(port)) ? byMail(go) : go());
+  }));
   const dash = (p, body) => fetch(`http://localhost:4690${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) } : undefined).then((r) => r.json());
   const until = async (what, test, ms = 90_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) { const st = await dash('/api/status'); if (test(st)) return st; } fail(`timed out waiting for ${what}`); return dash('/api/status'); };
-  const states = (st) => st.institutions.filter((i) => i.readBy === 'extension').map((i) => `${i.id} ${i.progress?.state ?? 'idle'}`).join(', ');
+  const states = (st) => st.institutions.filter((i) => i.readBy === 'extension' && (!group || has(i.id))).map((i) => `${i.id} ${i.progress?.state ?? 'idle'}`).join(', ');
   const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo', vesper: 'vesper-demo' };
   const one = (s, id) => s.institutions.find((i) => i.id === id);
-  const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
+  const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension' && (!group || has(i.id))).every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
   const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
   let st;
   // How the parts about saved logins begin: every site open and logged out, and every login saved
   // but Orchard's. Kestrel wants an authenticator code: coincell is given the setup key and makes the codes.
-  const loggedOutWithLogins = async () => {
+  const loggedOutWithLogins = async (ports = Object.keys(logins)) => {
     await until('the extension to connect', (s) => s.extension, 45_000);
     for (const [site, password] of Object.entries(passwords)) await dash('/api/logins', { site, username: 'demo', password, ...(site === 'kestrel' ? { totp: 'jbsw y3dp ehpk 3pxp' } : {}) });
-    for (const port of Object.keys(logins)) { tabs[port] ??= await context.newPage(); await tabs[port].goto(`http://localhost:${port}/logout`); }
+    await Promise.all(ports.map(async (port) => { tabs[port] ??= await context.newPage(); await tabs[port].goto(`http://localhost:${port}/logout`); }));
     await worker.evaluate(() => chrome.storage.local.remove(['plainFill', 'rejected']));
   };
 
@@ -83,11 +100,7 @@ try {
   if (!/not logged in/i.test(coldResult)) fail('expected a "not logged in" message before login');
   await p.close(); await cold.close();
 
-  for (const [port, login] of Object.entries(logins)) {
-    const t = tabs[port] = await context.newPage();
-    await t.goto(`http://localhost:${port}/${{ 4705: 'signin', 4708: 'sign-in', 4709: 'servicing/home', 4710: '', 4711: 'en-us/account/login', 4712: 'ecs/auth/', 4713: 'signin', 4715: 'signin' }[port] ?? 'login'}`);
-    await login(t);
-  }
+  await logInTo(Object.keys(logins));
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
@@ -107,16 +120,6 @@ try {
   const lines = verify.stdout.trim().split('\n');
   console.log(`data check  -> ${lines.filter((l) => l.startsWith('ok')).length} passed, ${lines.filter((l) => l.startsWith('FAIL')).length} failed: ${lines.at(-1)}`);
   if (verify.status !== 0) { fail('what the extension sent does not match the fake sites'); console.log(lines.filter((l) => l.startsWith('FAIL')).join('\n')); }
-
-  // The bridge: the dashboard asks, the extension does it, in background tabs.
-  await until('the extension to connect', (st) => st.extension, 45_000);
-  await until('earlier syncs to settle', (s) => !s.active, 60_000); await new Promise((r) => setTimeout(r, 1500));
-  const tabsBefore = context.pages().length;
-  await dash('/api/refresh', { bank: 'all' });
-  st = await until('refresh all', (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension').every((i) => i.progress), 180_000);   // twelve sites one after another: about 90 s, so the default is too tight
-  console.log('refresh all ->', states(st));
-  if (st.institutions.filter((i) => i.readBy === 'extension').length !== 12 || st.institutions.some((i) => i.readBy === 'extension' && i.progress?.state !== 'done')) fail('refresh all should have read all twelve sites through the extension');
-  if (context.pages().length !== tabsBefore) fail(`refresh all should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
 
   // Logged out of one site: it is reported as needing a login, with the login page left open ...
   await tabs[4703].goto('http://localhost:4703/logout');
@@ -171,6 +174,21 @@ try {
   if (leaked.length) fail(`the recording contains real values: ${leaked.join(', ')}`); else console.log('recording   -> no merchant names, card name, card number or password in the file');
   }
 
+  if (wants('refresh')) {
+  // The bridge: the dashboard asks, the extension does it, in background tabs.
+  await logInTo(group.map((id) => PORTS[id]));
+  await until('the extension to connect', (st) => st.extension, 45_000);
+  await until('earlier syncs to settle', (s) => !s.active, 60_000); await new Promise((r) => setTimeout(r, 1500));
+  const tabsBefore = context.pages().length;
+  await dash('/api/refresh', { bank: group });
+  st = await until('the refresh', (s) => !s.active && group.every((id) => one(s, id).progress), 120_000);
+  console.log('refresh     ->', states(st));
+  if (group.some((id) => one(st, id).progress?.state !== 'done')) fail(`the refresh should have read ${group.join(', ')} through the extension`);
+  // The last tab closes a moment after its site is reported done.
+  for (const end = Date.now() + 5000; context.pages().length !== tabsBefore && Date.now() < end;) await new Promise((r) => setTimeout(r, 250));
+  if (context.pages().length !== tabsBefore) fail(`the refresh should close the background tabs it opens (${tabsBefore} before, ${context.pages().length} after)`);
+  }
+
   if (wants('plain')) {
   await loggedOutWithLogins();
   // The proof that the two careless sites (see below) are careless: with the password only set, and the
@@ -195,32 +213,39 @@ try {
   //   takes keys, one at a time) asks for the username and password on separate pages and then
   //   texts a code (typed on the dashboard, as you would from your phone), and Lakeshore asks a
   //   security question, which nothing here can answer.
-  await loggedOutWithLogins();
+  await loggedOutWithLogins(group.map((id) => String(PORTS[id])));
   await new Promise((r) => setTimeout(r, 1000));
-  await dash('/api/refresh', { bank: 'all' });
+  await dash('/api/refresh', { bank: group });
   await until('the first progress', (s) => s.active, 10_000);
   // Meridian's texted code: when the dashboard says it is waiting for one, type it in, as a person would.
-  st = await until('Meridian to ask for its code', (s) => one(s, 'meridian').progress?.state === 'needs-code', 120_000);
-  console.log('texted code -> meridian:', one(st, 'meridian').progress.message);
-  const codePage = context.pages().find((pg) => /localhost:4704\/login\/code/.test(pg.url()));
-  if ((await dash('/api/code', { site: 'kestrel', code: '123456' })).ok) fail('a code must only be accepted for a site that is waiting for one');
-  await dash('/api/code', { site: 'meridian', code: await codePage.locator('#demo-code').innerText() });
-  // Vesper shows a page with only a "Send code" button, then one box with no name; its code is texted too.
-  st = await until('Vesper to ask for its code', (s) => ['needs-code', 'failed', 'needs-login'].includes(one(s, 'vesper').progress?.state), 200_000);
-  const vesperPage = context.pages().find((pg) => /localhost:4715\/signin#\/authflow\/verify/.test(pg.url()));
-  if (!vesperPage) fail(`Vesper should have been asked to send its code: ${one(st, 'vesper').progress?.message}`);
-  else {
-    if (!await vesperPage.locator('#kept').count()) fail('Vesper offers to remember the device; that should have been ticked');
-    await dash('/api/code', { site: 'vesper', code: await vesperPage.locator('#demo-code').innerText() });
+  if (has('meridian')) {
+    st = await until('Meridian to ask for its code', (s) => one(s, 'meridian').progress?.state === 'needs-code', 120_000);
+    console.log('texted code -> meridian:', one(st, 'meridian').progress.message);
+    const codePage = context.pages().find((pg) => /localhost:4704\/login\/code/.test(pg.url()));
+    if ((await dash('/api/code', { site: 'kestrel', code: '123456' })).ok) fail('a code must only be accepted for a site that is waiting for one');
+    await dash('/api/code', { site: 'meridian', code: await codePage.locator('#demo-code').innerText() });
   }
-  st = await until('the refresh that signs in', settledAll, 240_000);
+  // Vesper shows a page with only a "Send code" button, then one box with no name; its code is texted too.
+  if (has('vesper')) {
+    st = await until('Vesper to ask for its code', (s) => ['needs-code', 'failed', 'needs-login'].includes(one(s, 'vesper').progress?.state), 120_000);
+    const vesperPage = context.pages().find((pg) => /localhost:4715\/signin#\/authflow\/verify/.test(pg.url()));
+    if (!vesperPage) fail(`Vesper should have been asked to send its code: ${one(st, 'vesper').progress?.message}`);
+    else {
+      if (!await vesperPage.locator('#kept').count()) fail('Vesper offers to remember the device; that should have been ticked');
+      await dash('/api/code', { site: 'vesper', code: await vesperPage.locator('#demo-code').innerText() });
+    }
+  }
+  st = await until('the refresh that signs in', settledAll, 180_000);
   console.log('signs in    ->', states(st));
   // Copperleaf's new-device check: coincell tries "another way" and its home-made list, which ignores a
   // program's pick, and must then fall back to the notification rather than press on without a choice.
+  if (has('copperleaf')) {
   const copperNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'copperleaf.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'copperleaf.signin.extension.jsonl'), 'utf8') : '';
   if (!/after choosing push \(next pressed: true;[^)]*fell back to push/.test(copperNotes)) fail('Copperleaf\'s list ignores a program\'s pick; coincell should have fallen back to the notification');
   else console.log('device check -> copperleaf\'s list ignored the pick, and coincell fell back to the phone notification');
+  }
   // Harborline's code page also asks for the password: the code must go in the code box, the password in the password box.
+  if (has('harborline')) {
   const harborCode = (fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   if (!harborCode.some((e) => e.has === 'code' && e.outline.fields.some((f) => f.type === 'password' && f.shown))) fail('Harborline\'s code page has a password box too; it should have been treated as a code page');
   else console.log('code+password -> harborline asked for the code and the password on one page, and got each in its own box');
@@ -228,22 +253,31 @@ try {
   const harborNotes = fs.existsSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl')) ? fs.readFileSync(path.join(env.COINCELL_DATA, 'recordings', 'harborline.signin.extension.jsonl'), 'utf8') : '';
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
   else console.log('promotion   -> harborline landed on a promotion after signing in, and coincell went on to the accounts');
-  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow', 'vesper']) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  }
+  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow', 'vesper'].filter(has)) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  if (has('lakeshore')) {
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);
+  }
   // Orchard (as Apple) is never signed in to by coincell: it waits on the page while you sign in, which its page plays here after 2 s.
+  if (has('orchard')) {
   if (one(st, 'orchard').progress.state !== 'done') fail(`orchard should be read once you sign in on its page: ${one(st, 'orchard').progress.message}`);
   else console.log('by hand     -> orchard waited while its page was signed in to, then was read by itself');
   if (fs.existsSync(path.join(env.COINCELL_DATA, 'logins.json')) && /orchard/.test(fs.readFileSync(path.join(env.COINCELL_DATA, 'logins.json'), 'utf8'))) fail('orchard must never have a saved login');
+  }
 
+  if (has('juniper')) {
   if (!/after choosing email/.test(notes('juniper'))) fail('Juniper offers an email among its rows; coincell should have chosen it'); else console.log('rows        -> juniper was asked for the email, and the code was read from the inbox');
   // Juniper signs in on the address of its account page, and takes the code in eight boxes of one digit (as Chase does).
   if (/code again/.test(notes('juniper')) || !/Digit 9 of 9/.test(notes('juniper'))) fail('Juniper\'s code page sits at its logged-in address; coincell should have waited there for the code'); else console.log('digit boxes -> juniper took the code one digit to a box, on a page whose address says you are in');
+  }
   // Pinecrest's approval takes a while, and is called off if its page is left meanwhile.
+  if (has('pinecrest')) {
   if (/going to the site's home page/.test(notes('pinecrest'))) fail('coincell left the page where Pinecrest waits for the approval'); else console.log('slow tap    -> coincell stayed on the page while Pinecrest waited for the approval');
   if (!/after choosing push/.test(notes('pinecrest')) || /after choosing (text|voice)/.test(notes('pinecrest'))) fail('Pinecrest offers no email; coincell should have chosen its app'); else console.log('rows        -> pinecrest offers no email, and coincell chose the approval in its app');
   const { pressed } = await (await context.request.get('http://localhost:4708/trap')).json();
   if (pressed) fail(`a button that pays or moves money was pressed ${pressed} times`); else console.log('no payments -> Pinecrest\'s "Pay Bill" and "Transfer Money" were never pressed');
+  }
 
   }
 

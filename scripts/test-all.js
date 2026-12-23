@@ -8,14 +8,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// The longest first, so that none is left to run alone at the end. Two tests have parts that stand alone.
-const LONG = [['extension', 'signin'], ['extension', 'send'], ['signin', 'codes'], ['extension', 'refused'], ['extension', 'plain'], ['signin', 'typed'], ['signin', 'byhand'], ['dashboard']];
+// The longest first, so that none is left to run alone at the end. Two tests have parts that stand alone
+// (and the extension test's sign-in and refresh, a group of sites each).
+const LONG = [['signin', 'codes'], ['extension', 'signin', 'c'], ['extension', 'signin', 'a'], ['extension', 'signin', 'b'], ['extension', 'send'], ['signin', 'typed'],
+  ['extension', 'refresh', 'c'], ['extension', 'plain'], ['extension', 'refused'], ['extension', 'refresh', 'b'], ['extension', 'refresh', 'a'], ['signin', 'byhand'], ['dashboard']];
 const rest = fs.readdirSync(here).map((f) => /^test-(.+)\.js$/.exec(f)?.[1]).filter((t) => t && t !== 'all' && !LONG.some(([l]) => l === t)).map((t) => [t]);
 const asked = process.argv.slice(2).filter((a) => a !== '-v'), all = process.argv.includes('-v');
 const unknown = asked.filter((a) => ![...LONG, ...rest].some(([t]) => t === a));
 if (unknown.length) { console.error(`No such test: ${unknown.join(', ')}`); process.exit(2); }
 const waiting = [...LONG, ...rest].filter(([t]) => !asked.length || asked.includes(t)), total = waiting.length;
-const atOnce = Number(process.env.COINCELL_TESTS_AT_ONCE) || Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));   // each of the long ones has a browser open
+const atOnce = Number(process.env.COINCELL_TESTS_AT_ONCE) || Math.max(1, Math.min(6, os.cpus().length - 2));   // each of the long ones has a browser open; 6 on 8 cores, where 7 made a timed check fail
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(0)} s`;
 const failed = [], began = Date.now();
 

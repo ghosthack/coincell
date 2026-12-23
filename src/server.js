@@ -213,8 +213,10 @@ const server = http.createServer(async (req, res) => {
       // Each institution goes the way it can: through the extension in your own Chrome where the
       // extension knows the site, otherwise read directly from here.
       const { bank } = await readBody(req);
-      const wanted = bank === 'all' || !bank ? BANKS.filter((b) => !(b.usesKey && !loginSavedAt(b.id))) : BANKS.filter((b) => b.id === bank);
-      if (!wanted.length) return json(res, 400, { error: 'Unknown institution' });
+      // `bank`: 'all', one institution's id, or a list of them (the tests read a few at a time).
+      const ids = [bank].flat();
+      const wanted = bank === 'all' || !bank ? BANKS.filter((b) => !(b.usesKey && !loginSavedAt(b.id))) : BANKS.filter((b) => ids.includes(b.id));
+      if (!wanted.length || (bank !== 'all' && bank && wanted.length !== ids.length)) return json(res, 400, { error: 'Unknown institution' });
       const ext = extension(), run = nextRun(), viaExtension = [], direct = [];
       for (const b of wanted) {
         if (ext.connected && ext.sites.includes(b.id)) { viaExtension.push(b); setProgress(b.id, 'queued', 'Waiting for the browser extension'); }
