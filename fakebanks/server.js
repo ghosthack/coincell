@@ -867,7 +867,7 @@ createSite({ port: 4706, name: 'Demo Mail', color: '#5f6368', handler: (c) => {
 // keeps a token and sends it, with an API version, on every question. Without both, nothing is answered.
 const sproutTokens = new Set(), SPROUT = 'http://localhost:4717', SPROUT_API = 'http://localhost:4718';
 createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c) => {
-  const { path, method } = c;
+  const { path, method, world } = c;
   if (path === '/login' && method === 'POST') { const b = c.body(); if (b.username !== 'demo' || b.password !== 'sprout-demo') return c.json({ detail: 'Unable to log in with provided credentials.' }, 400); const token = randomUUID(); sproutTokens.add(token); return c.json({ access_token: token, token_type: 'Bearer' }); }
   const app = (body) => c.html(`<div class="box" id="app">Loading</div><script>
     const token = localStorage.getItem('sprout_token'), api = '${SPROUT_API}';
@@ -880,7 +880,9 @@ createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c)
   if (path === '/' ) return c.redirect('/home');
   // As the real home page: the children, from the panels' host (sent without an API version), and who is signed in; nothing about the account itself.
   if (path === '/home') return app(`Promise.all([get('/user/'), get('/golden_eagle/dashboard/state', false)])
-      .then(([, state]) => { document.getElementById('app').innerHTML = '<h2 id="kid">' + state.hasApplicationsOrAccounts.tabs[0].title + '</h2><p>Investing for the future.</p>'; });`);
+      .then(([, state]) => { document.getElementById('app').innerHTML = '<h2 id="kid">' + state.hasApplicationsOrAccounts.tabs[0].title + '</h2><p>Investing for the future.</p>' + ${JSON.stringify(
+        // Each holding as one button, its parts in spans with nothing between them, as the real page writes it.
+        world.accounts.spr.positions.map((p) => `<button class="holding"><span>${esc(p.description)}</span><span>${usd(p.marketValue)}</span><span>${p.ticker}</span><span>${p.shares} shares</span></button> <button>View ${p.ticker}</button>`).join(''))}; });`);
   if (path === '/account/history') return app(`get('/accounts/?default_to_all_accounts=true&include_managed=true&include_multiple_individual=true&include_pending_ownership_transition=true&is_default=false').then(() => get('/paymenthub/unified_transfers/?page_size=20', false)).then(() => get('/dividends/?account_numbers=&include_managed=true&page_size=20')).then(() => { document.getElementById('app').innerHTML = '<h2 id="history">History</h2>'; });`);
   return false;
 } });

@@ -75,9 +75,9 @@ export const SITES = [
   // No signIn: you sign in to Apple yourself. Its address is the same before and after, so the reader waits on the page (byHand).
   { id: 'apple', name: 'Apple', match: /^https:\/\/card\.apple\.com\//, capture: apple, target: 'real',
     home: 'https://card.apple.com/', loggedIn: /^https:\/\/card\.apple\.com\// },
-  // A child's Trump Account, kept by Robinhood. Its sign-in page is a guess until coincell has signed in once; any code or app prompt is left to you.
+  // A child's Trump Account, kept by Robinhood. No signIn: you sign in yourself (coincell's typed password did not get past its login page).
   { id: 'trump', name: 'Trump Accounts', match: /^https:\/\/trumpaccount\.com\//, capture: trump, target: 'real',
-    home: 'https://trumpaccount.com/home', loggedIn: /^https:\/\/trumpaccount\.com\/(home|account)\b/, signIn: /^https:\/\/trumpaccount\.com\/(login|sign-?in)\b/ },
+    home: 'https://trumpaccount.com/home', loggedIn: /^https:\/\/trumpaccount\.com\/(home|account)\b/ },
   { id: 'harborline', name: 'Harborline Bank (demo)', match: /^http:\/\/localhost:4701\//, file: 'sites/demo/harborline.js', target: 'demo',
     home: 'http://localhost:4701/accounts', loggedIn: /^http:\/\/localhost:4701\/accounts/,
     signIn: /^http:\/\/localhost:4701\/(login|verify)/, code: sender('harborline.example') },
