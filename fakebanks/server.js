@@ -871,14 +871,15 @@ createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c)
   if (path === '/login' && method === 'POST') { const b = c.body(); if (b.username !== 'demo' || b.password !== 'sprout-demo') return c.json({ detail: 'Unable to log in with provided credentials.' }, 400); const token = randomUUID(); sproutTokens.add(token); return c.json({ access_token: token, token_type: 'Bearer' }); }
   const app = (body) => c.html(`<div class="box" id="app">Loading</div><script>
     const token = localStorage.getItem('sprout_token'), api = '${SPROUT_API}';
-    const get = (p) => fetch(api + p, { headers: { authorization: 'Bearer ' + token, 'x-robinhood-api-version': '1.431.4', 'x-timezone-id': 'America/New_York' } }).then((r) => { if (r.status === 401) { localStorage.removeItem('sprout_token'); location.href = '/login'; } return r.json(); });
+    const get = (p, versioned = true) => fetch(api + p, { headers: { authorization: 'Bearer ' + token, ...(versioned ? { 'x-robinhood-api-version': '1.431.4' } : {}), 'x-timezone-id': 'America/New_York' } }).then((r) => { if (r.status === 401) { localStorage.removeItem('sprout_token'); location.href = '/login'; } return r.json(); });
     if (!token) location.href = '/login';
     ${body}</script>`);
   if (path === '/login') return c.html(`<div class="box"><h2>Log in to Sprout Accounts</h2><form id="f"><label>Email<input id="email" name="username" type="text" autocomplete="username"></label><label>Password<input id="password" name="password" type="password" autocomplete="current-password"></label><button type="submit">Log In</button></form><p class="err" id="bad"></p><p>Demo login: <code>demo</code> / <code>sprout-demo</code></p></div><script>
     document.getElementById('f').onsubmit = async (e) => { e.preventDefault(); const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('email').value, password: document.getElementById('password').value }) });
       if (!r.ok) { document.getElementById('bad').textContent = 'Unable to log in with provided credentials.'; return; } localStorage.setItem('sprout_token', (await r.json()).access_token); location.href = '/home'; };</script>`);
   if (path === '/' ) return c.redirect('/home');
-  if (path === '/home') return app(`Promise.all([get('/accounts/?default_to_all_accounts=true&include_managed=true&include_multiple_individual=true&include_pending_ownership_transition=true&is_default=false'), get('/golden_eagle/dashboard/state')])
+  // As the real home page: the children, from the panels' host (sent without an API version), and who is signed in; nothing about the account itself.
+  if (path === '/home') return app(`Promise.all([get('/user/'), get('/golden_eagle/dashboard/state', false)])
       .then(([, state]) => { document.getElementById('app').innerHTML = '<h2 id="kid">' + state.hasApplicationsOrAccounts.tabs[0].title + '</h2><p>Investing for the future.</p>'; });`);
   if (path === '/account/history') return app(`get('/paymenthub/unified_transfers/?page_size=20').then(() => get('/dividends/?account_numbers=&include_managed=true&page_size=20')).then(() => { document.getElementById('app').innerHTML = '<h2 id="history">History</h2>'; });`);
   return false;
@@ -890,7 +891,8 @@ createSite({ port: 4718, name: 'Sprout data', color: '#2e7d32', handler: (c) => 
   const json = (obj, code = 200) => c.send(code, 'application/json', JSON.stringify(obj), cors);
   const token = /^Bearer (.+)$/.exec(c.header('authorization') ?? '')?.[1];
   if (!token || !sproutTokens.has(token)) return json({ detail: 'Authentication credentials were not provided.' }, 401);
-  if (!c.header('x-robinhood-api-version')) return json({ detail: 'Unsupported client.' }, 400);
+  if (!c.header('x-robinhood-api-version') && !/^\/(golden_eagle|paymenthub)\//.test(path)) return json({ detail: 'Unsupported client.' }, 400);   // the panels' questions come without it
+  if (path === '/user/') return json({ id: 'u-1', username: 'demo', first_name: 'Demo' });
   const FUND = '8f92e76f-1e0e-4478-8580-16a6ffcfaef5', inst = { id: FUND, url: `${SPROUT_API}/instruments/${FUND}/`, symbol: 'VTI', simple_name: 'Vanguard Total Stock Market ETF', name: 'Vanguard Index Funds - Vanguard Total Stock Market ETF' };
   const vti = a.positions.find((p) => p.ticker === 'VTI'), money = (x) => x.toFixed(2);
   const account = (number, cash, kind) => ({ url: `${SPROUT_API}/accounts/${number}/`, account_number: number, type: 'cash', brokerage_account_type: kind, portfolio_cash: money(cash), cash: money(cash), buying_power: money(cash), deactivated: false });

@@ -1,9 +1,10 @@
 // Trump Accounts (trumpaccount.com), a child's account kept by Robinhood, by capture. Its home page
-// asks Robinhood for the accounts in this login and for which of them are the children's accounts;
-// its history page asks for the money paid in and the dividends. What the home page does not ask
-// (the holdings and what the account is worth) is asked here, from the page, the same way the page
-// asks the rest: to the same host, with the same headers, which never leave the page.
-// Written from a masked recording of one child's account. Values were not kept, so the words the
+// asks Robinhood (on two hosts: bonfire for the page's own panels, api for the rest) which accounts are
+// the children's, and little else: the accounts list, holdings, money paid in and dividends are only
+// asked for on other pages, some of them over and over. So they are asked here, from the home page,
+// once, the way the page asks: to the same hosts, with the headers the page itself sends, which never
+// leave the page.
+// Written from masked recordings of one child's account. Values were not kept, so the words the
 // answers use for a deposit or a finished transfer are not confirmed: lines that cannot be read are
 // counted and reported, never guessed at.
 
@@ -23,30 +24,35 @@ export default {
   loggedOut: /^\/(login|sign-?in|signup)\b/i,
   describe: [ACCOUNTS, STATE, POSITIONS, PORTFOLIO, TRANSFERS, DIVIDENDS],
   steps: [{
-    go: '/home', waitFor: [ACCOUNTS, STATE],
+    go: '/home', waitFor: [STATE],
     // Runs in the page.
     act: async () => {
       const seen = () => window.__coincellCapture ?? [];
-      const find = (re) => seen().find((e) => re.test(e.url) && e.status < 400 && e.body);
-      const accountsAt = /\/accounts\/\?(.*&)?default_to_all_accounts=/, stateAt = /\/golden_eagle\/dashboard\/state\b/;
-      const accounts = find(accountsAt);
-      if (!accounts) return { error: 'The page did not load the accounts. Is this the Trump Accounts site, logged in?' };
-      // The page's own request for the accounts carries what Robinhood wants with each question.
-      const headers = accounts.sent?.headers ?? {};
-      const base = new URL(accounts.url).origin;
-      const kids = (find(stateAt)?.body?.hasApplicationsOrAccounts?.tabs ?? []).map((t) => String(t.approvedInvested?.accountNumber ?? '')).filter(Boolean);
-      const numbers = kids.length ? kids : (accounts.body.results ?? []).map((a) => String(a.account_number ?? '')).filter(Boolean);
-      const get = (path) => fetch(base + path, { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const state = seen().find((e) => /\/golden_eagle\/dashboard\/state\b/.test(e.url) && e.status < 400 && e.body);
+      if (!state) return { error: 'The page did not say whose accounts these are. Is this the Trump Accounts site, logged in?' };
+      // What the page sends with its questions: to the panels' host, and (with an API version) to the other.
+      const panels = { base: new URL(state.url).origin, headers: state.sent?.headers ?? {} };
+      for (const end = Date.now() + 8000; Date.now() < end && !seen().some((e) => e.sent?.headers?.['x-robinhood-api-version'] && e.sent.headers.authorization); ) await new Promise((r) => setTimeout(r, 300));
+      const other = seen().find((e) => e.sent?.headers?.['x-robinhood-api-version'] && e.sent.headers.authorization);
+      const api = other ? { base: new URL(other.url).origin, headers: other.sent.headers } : { base: panels.base.replace('//bonfire.', '//api.'), headers: panels.headers };
+      const get = (to, path) => fetch(path.startsWith('http') ? path : to.base + path, { headers: to.headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const every = async (to, path) => { let page = await get(to, path); for (let i = 0; page?.next && i < 10; i++) page = await get(to, page.next); };   // one page after another, up to ten
+      const kids = (state.body.hasApplicationsOrAccounts?.tabs ?? []).map((t) => String(t.approvedInvested?.accountNumber ?? '')).filter(Boolean);
+      const accounts = await get(api, '/accounts/?default_to_all_accounts=true&include_managed=true&include_multiple_individual=true&include_pending_ownership_transition=true&is_default=false');
+      if (!accounts) return { error: 'Robinhood did not answer for the accounts in this login.' };
+      const numbers = kids.length ? kids : (accounts.results ?? []).map((a) => String(a.account_number ?? '')).filter(Boolean);
       const ids = new Set();
       for (const n of numbers) {
-        const held = await get(`/positions/?account_number=${encodeURIComponent(n)}&nonzero=true`);
+        const held = await get(api, `/positions/?account_number=${encodeURIComponent(n)}&nonzero=true`);
         for (const p of held?.results ?? []) if (p.instrument_id) ids.add(p.instrument_id);
-        await get(`/portfolios/${encodeURIComponent(n)}/`);
+        await get(api, `/portfolios/${encodeURIComponent(n)}/`);
       }
-      if (ids.size) { const list = [...ids].join(','); await get(`/instruments/?ids=${list}`); await get(`/marketdata/quotes/?ids=${list}`); }
-      return { detail: [`${numbers.length} child account${numbers.length === 1 ? '' : 's'}${kids.length ? '' : ' (none named as a child\'s: every account read)'}, ${ids.size} holding${ids.size === 1 ? '' : 's'}`] };
+      if (ids.size) { const list = [...ids].join(','); await get(api, `/instruments/?ids=${list}`); await get(api, `/marketdata/quotes/?ids=${list}`); }
+      await every(panels, '/paymenthub/unified_transfers/?page_size=50');
+      await every(api, `/dividends/?account_numbers=${numbers.map(encodeURIComponent).join(',')}&include_managed=true&page_size=50`);
+      return { detail: [`${numbers.length} child account${numbers.length === 1 ? '' : 's'}${kids.length ? '' : " (none named as a child's: every account read)"}, ${ids.size} holding${ids.size === 1 ? '' : 's'}, API version header ${other ? 'copied from the page' : 'not seen'}`] };
     },
-  }, { go: '/account/history', waitFor: [TRANSFERS], timeout: 25_000, optional: true }],
+  }],
 
   build(captured) {
     const good = (re) => captured.filter((c) => re.test(c.url) && c.status < 400 && c.body);
