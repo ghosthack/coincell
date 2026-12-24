@@ -31,9 +31,9 @@ npm run demo                      # http://localhost:4690
 Then load the browser extension (see [Browser extension](#browser-extension)) and press **Refresh all** on the
 dashboard. The tests below drive a browser of their own: run `npx playwright install chromium` once first.
 
-- `npm run demo`: start the made-up institutions (ports 4701-4705 and 4708-4716, a demo inbox on 4706, and the mortgage servicer's second site on 4707) and the demo dashboard together.
+- `npm run demo`: start the made-up institutions (ports 4701-4705 and 4708-4718, a demo inbox on 4706, and the mortgage servicer's second site on 4707) and the demo dashboard together.
   Harborline Bank (checking + savings), Kestrel Card, Copperleaf Card, Meridian Wealth (brokerage, Roth IRA, 401(k))
-  Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card, Marlow Pay (a wallet's card), Tidepool Exchange and Alder Invest (read with a key), Vesper Pay (a payment app) and Orchard Card (with savings). Their logins are shown on their own sign-in pages.
+  Lakeshore Home Loans (mortgage), Pinecrest Savings (shared savings), Juniper Card, Sierra Card, Willow Store Card, Marlow Pay (a wallet's card), Tidepool Exchange and Alder Invest (read with a key), Vesper Pay (a payment app), Sprout Accounts (a child's account, with its data on 4718) and Orchard Card (with savings). Their logins are shown on their own sign-in pages.
 - `npm run demo:sync`: read the demo institutions that need no extension (those read with a key, and the values entered by hand) from the command line.
 - `npm test`: every test below, several at a time. Each has its own ports and data, so a demo may stay open meanwhile.
 - `npm run demo:test-insights`: check how yearly bills are recognised, spread and announced, on made-up transactions.
@@ -46,6 +46,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:test-apple`: check how Apple's answers are turned into accounts.
 - `npm run demo:test-target`: the same for the Target card's answers.
 - `npm run demo:test-paypal`: the same for the answers about PayPal's card.
+- `npm run demo:test-trump`: the same for a child's Trump Account (Robinhood's answers).
 - `npm run demo:test-coinbase`: check that Coinbase is read with a view-only key, and that any other key is refused.
 - `npm run demo:test-etoro`: check that eToro is read with its pair of keys, and adds up the way eToro does.
 - `npm run demo:test-venmo`: check how Venmo's monthly files are turned into an account.

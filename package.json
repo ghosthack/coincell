@@ -20,6 +20,7 @@
     "demo:test-coinbase": "node scripts/test-coinbase.js",
     "demo:test-etoro": "node scripts/test-etoro.js",
     "demo:test-venmo": "node scripts/test-venmo.js",
+    "demo:test-trump": "node scripts/test-trump.js",
     "demo:test-recorder": "node scripts/test-recorder.js",
     "demo:test-cards": "node scripts/test-cards.js",
     "demo:test-snapshot": "node scripts/test-snapshot.js",

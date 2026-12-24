@@ -25,13 +25,14 @@ const harborline = demoSite('harborline', 'Harborline Bank', 4701), kestrel = de
   lakeshore = demoSite('lakeshore', 'Lakeshore Home Loans', 4705), pinecrest = demoSite('pinecrest', 'Pinecrest Savings', 4708),
   juniper = demoSite('juniper', 'Juniper Miles Card', 4709), orchard = demoSite('orchard', 'Orchard Card', 4710),
   sierra = demoSite('sierra', 'Sierra Card', 4711), willow = demoSite('willow', 'Willow Store Card', 4712),
-  marlow = demoSite('marlow', 'Marlow Pay', 4713), vesper = demoSite('vesper', 'Vesper Pay', 4715);
+  marlow = demoSite('marlow', 'Marlow Pay', 4713), vesper = demoSite('vesper', 'Vesper Pay', 4715), sprout = demoSite('sprout', 'Sprout Accounts', 4717);
+const trump = readByExtension('trump', 'Trump Accounts', 'trumpaccount.com');
 
 // Your real institutions. To add one, follow the steps in mybank.js.
-const REAL = [fidelity, chase, ally, citi, capitalone, barclays, amex, target, paypal, venmo, coinbase, etoro, newrez, apple, manual];   // Apple last: it may wait for you to sign in
+const REAL = [fidelity, chase, ally, citi, capitalone, barclays, amex, target, paypal, venmo, coinbase, etoro, trump, newrez, apple, manual];   // Apple last: it may wait for you to sign in
 
 // The made-up institutions served by fakebanks/, used only in demo mode.
-const DEMO_BANKS = [harborline, kestrel, copperleaf, meridian, lakeshore, pinecrest, juniper, sierra, willow, marlow, tidepool, alder, vesper, orchard, manual];
+const DEMO_BANKS = [harborline, kestrel, copperleaf, meridian, lakeshore, pinecrest, juniper, sierra, willow, marlow, tidepool, alder, vesper, sprout, orchard, manual];
 
 export const BANKS = DEMO ? DEMO_BANKS : REAL;
 export const getBank = (id) => BANKS.find((b) => b.id === id);

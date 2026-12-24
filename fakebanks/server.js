@@ -26,6 +26,7 @@
 //                          every question about the card; the newest statement is drawn into its page, and the others are asked for when chosen from the list
 //   4714 Tidepool Exchange  no sign-in at all: an API that wants every question signed with a key, as Coinbase's does
 //   4716 Alder Invest      an API that wants a pair of keys, as eToro's does: positions, copied portfolios, orders not yet filled
+//   4717 Sprout Accounts   a child's account, as Trump Accounts is: the page on one host, its data on another (4718), asked with a token
 //   4715 Vesper Pay        a payment app: email, password, a page with only a "Send code" button, a nameless box that
 //                          goes on by itself at six digits; its lines come only as one file per month
 //   4706 Demo Mail         the inbox the fake sites email their codes to, with the same feed Gmail offers
@@ -859,4 +860,57 @@ createSite({ port: 4706, name: 'Demo Mail', color: '#5f6368', handler: (c) => {
       mailbox.map((m) => `<tr><td>${esc(m.name)}</td><td><b>${esc(m.subject)}</b><br>${esc(m.text)}</td><td>${esc(m.at.slice(11, 19))} UTC</td></tr>`).join('') || '<tr><td colspan="3">No mail yet. Sign in to Harborline Bank and its code arrives here.</td></tr>'}</table></div>`);
   }
   return false;
+} });
+
+// ---------- 4717 Sprout Accounts, and its data on 4718 (a child's account, as Trump Accounts is) ----------
+// The page is on one host and its data on another, as trumpaccount.com's is on Robinhood's: the page
+// keeps a token and sends it, with an API version, on every question. Without both, nothing is answered.
+const sproutTokens = new Set(), SPROUT = 'http://localhost:4717', SPROUT_API = 'http://localhost:4718';
+createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c) => {
+  const { path, method } = c;
+  if (path === '/login' && method === 'POST') { const b = c.body(); if (b.username !== 'demo' || b.password !== 'sprout-demo') return c.json({ detail: 'Unable to log in with provided credentials.' }, 400); const token = randomUUID(); sproutTokens.add(token); return c.json({ access_token: token, token_type: 'Bearer' }); }
+  const app = (body) => c.html(`<div class="box" id="app">Loading</div><script>
+    const token = localStorage.getItem('sprout_token'), api = '${SPROUT_API}';
+    const get = (p) => fetch(api + p, { headers: { authorization: 'Bearer ' + token, 'x-robinhood-api-version': '1.431.4', 'x-timezone-id': 'America/New_York' } }).then((r) => { if (r.status === 401) { localStorage.removeItem('sprout_token'); location.href = '/login'; } return r.json(); });
+    if (!token) location.href = '/login';
+    ${body}</script>`);
+  if (path === '/login') return c.html(`<div class="box"><h2>Log in to Sprout Accounts</h2><form id="f"><label>Email<input id="email" name="username" type="text" autocomplete="username"></label><label>Password<input id="password" name="password" type="password" autocomplete="current-password"></label><button type="submit">Log In</button></form><p class="err" id="bad"></p><p>Demo login: <code>demo</code> / <code>sprout-demo</code></p></div><script>
+    document.getElementById('f').onsubmit = async (e) => { e.preventDefault(); const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('email').value, password: document.getElementById('password').value }) });
+      if (!r.ok) { document.getElementById('bad').textContent = 'Unable to log in with provided credentials.'; return; } localStorage.setItem('sprout_token', (await r.json()).access_token); location.href = '/home'; };</script>`);
+  if (path === '/' ) return c.redirect('/home');
+  if (path === '/home') return app(`Promise.all([get('/accounts/?default_to_all_accounts=true&include_managed=true&include_multiple_individual=true&include_pending_ownership_transition=true&is_default=false'), get('/golden_eagle/dashboard/state')])
+      .then(([, state]) => { document.getElementById('app').innerHTML = '<h2 id="kid">' + state.hasApplicationsOrAccounts.tabs[0].title + '</h2><p>Investing for the future.</p>'; });`);
+  if (path === '/account/history') return app(`get('/paymenthub/unified_transfers/?page_size=20').then(() => get('/dividends/?account_numbers=&include_managed=true&page_size=20')).then(() => { document.getElementById('app').innerHTML = '<h2 id="history">History</h2>'; });`);
+  return false;
+} });
+createSite({ port: 4718, name: 'Sprout data', color: '#2e7d32', handler: (c) => {
+  const { path, url, world } = c, a = world.accounts.spr, q = url.searchParams, n = a.number, parent = '5QR11111';
+  const cors = { 'access-control-allow-origin': SPROUT, 'access-control-allow-headers': 'authorization, x-robinhood-api-version, x-timezone-id', 'access-control-allow-methods': 'GET' };
+  if (c.method === 'OPTIONS') return c.send(204, 'text/plain', '', cors);
+  const json = (obj, code = 200) => c.send(code, 'application/json', JSON.stringify(obj), cors);
+  const token = /^Bearer (.+)$/.exec(c.header('authorization') ?? '')?.[1];
+  if (!token || !sproutTokens.has(token)) return json({ detail: 'Authentication credentials were not provided.' }, 401);
+  if (!c.header('x-robinhood-api-version')) return json({ detail: 'Unsupported client.' }, 400);
+  const FUND = '8f92e76f-1e0e-4478-8580-16a6ffcfaef5', inst = { id: FUND, url: `${SPROUT_API}/instruments/${FUND}/`, symbol: 'VTI', simple_name: 'Vanguard Total Stock Market ETF', name: 'Vanguard Index Funds - Vanguard Total Stock Market ETF' };
+  const vti = a.positions.find((p) => p.ticker === 'VTI'), money = (x) => x.toFixed(2);
+  const account = (number, cash, kind) => ({ url: `${SPROUT_API}/accounts/${number}/`, account_number: number, type: 'cash', brokerage_account_type: kind, portfolio_cash: money(cash), cash: money(cash), buying_power: money(cash), deactivated: false });
+  if (path === '/accounts/' && q.get('default_to_all_accounts') === 'true') return json({ next: null, previous: null, results: [account(parent, 25, 'individual'), account(n, a.cash, 'trump_account')] });
+  if (path === '/golden_eagle/dashboard/state') return json({ hasApplicationsOrAccounts: { tabs: [{ title: a.child, accountsOverviewRow: { title: a.child }, id: '1', showBadge: false, approvedInvested: { accountNumber: n, firstName: a.child, applicationId: 'app-1' } }], addAccountTitle: 'Add a child', showContributionsTab: true, showAccountSwitcher: false } });
+  if (path === '/positions/' && q.get('nonzero') === 'true') {
+    if (q.get('account_number') === parent) return json({ next: null, results: [] });
+    if (q.get('account_number') !== n) return json({ detail: 'Not found.' }, 404);
+    return json({ next: null, results: [{ account_number: n, instrument: inst.url, instrument_id: FUND, quantity: vti.shares.toFixed(8), average_buy_price: (vti.costBasis / vti.shares).toFixed(4) }] });
+  }
+  if (path === `/portfolios/${n}/`) return json({ account: `${SPROUT_API}/accounts/${n}/`, equity: money(a.total), extended_hours_equity: null, market_value: money(a.total - a.cash), withdrawable_amount: '0.00' });
+  if (path === '/instruments/' && q.get('ids')?.split(',').includes(FUND)) return json({ next: null, results: [inst] });
+  if (path === '/marketdata/quotes/' && q.get('ids')?.split(',').includes(FUND)) return json({ results: [{ instrument_id: FUND, symbol: 'VTI', last_trade_price: vti.lastPrice.toFixed(4), last_extended_hours_trade_price: null }] });
+  if (path === '/paymenthub/unified_transfers/') {
+    // As in the recording: the child's account is the one the transfer comes from, even for money paid in; `direction` says which way it went.
+    const t = (id, amount, date, description, type, state = 'completed', from = n) => ({ id, originating_account_id: from, originating_account_type: 'rhft_account', receiving_account_id: 'card-1', receiving_account_type: 'debit_card_instrument', transfer_type: type, amount: money(amount), net_amount: money(amount), currency: 'USD', direction: 'deposit', state, description, created_at: `${date}T14:00:00Z`, completed_at: state === 'completed' ? `${date}T15:00:00Z` : null });
+    const paidIn = a.tx.filter((x) => x.kind !== 'dividend').map((x) => t(x.id, x.amount, x.date, x.desc, x.kind));
+    return json({ next: null, previous: null, results: [...paidIn, t('SPR-F1', 100, '2026-08-20', 'Contribution from debit card', 'debit_card_funding', 'failed'), t('PAR-1', 500, '2026-09-02', 'Deposit from bank', 'ach_deposit', 'completed', parent)].reverse() });
+  }
+  if (path === '/dividends/') return json({ next: null, previous: null, results: [...a.tx.filter((x) => x.kind === 'dividend').map((x) => ({ id: x.id, account_number_rhs: n, instrument: inst.url, amount: money(x.amount), state: 'paid', paid_at: `${x.date}T13:00:00Z`, payable_date: x.date })),
+    { id: 'SPR-P1', account_number_rhs: n, instrument: inst.url, amount: '4.10', state: 'pending', paid_at: null, payable_date: world.today }] });
+  return json({ detail: 'Not found.' }, 404);
 } });

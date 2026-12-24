@@ -53,6 +53,7 @@ export function buildWorld(now = new Date()) {
     ves: { ...bank('vesper', 'Vesper balance', null, 40), direct: [] },   // a payment app; `direct` holds payments it took straight from checking
     ors: { ...bank('orchard', 'Orchard Savings', '8830', 3200), statements: [] },
     k401: inv('Acme Corp 401(k) Plan', '401K', 'P40-009912', 0, { MTR55: { sh: 1450, cost: 61000 } }),
+    spr: { ...inv('Sprout Account', 'CHILD', '800123456', 0, { VTI: { sh: 0, cost: 0 } }), inst: 'sprout', child: 'Robin', pending: [] },   // a child's account: a starting contribution, then monthly ones, each spent on a fund
   };
   const post = (key, date, desc, amount, type) => {
     const a = A[key];
@@ -190,10 +191,19 @@ export function buildWorld(now = new Date()) {
     if (dom === 16) close(A.wil, iso(new Date(d.getFullYear(), d.getMonth() + 1, 12)));
     if (dom === 17) close(A.jun, iso(new Date(d.getFullYear(), d.getMonth() + 1, 14)));
     if (dom === 5) close(A.cop, iso(new Date(d.getFullYear(), d.getMonth(), 30)));
-    for (const key of ['brk', 'ira', 'k401']) A[key].hist.push({ date, value: value(A[key], day) });
+    // Sprout: money paid in is spent on the fund the same day; dividends stay as cash. Its lines are only what came in.
+    const sprIn = (amount, desc, kind) => {
+      const a = A.spr, px = price('VTI', day), sh = Math.round((amount / px) * 1e6) / 1e6;
+      a.tx.push({ id: `SPR-${a.tx.length + 1}`, date, kind, desc, amount });
+      a.pos.VTI.sh = Math.round((a.pos.VTI.sh + sh) * 1e6) / 1e6; a.pos.VTI.cost = cents(a.pos.VTI.cost + amount); a.cash = cents(a.cash + amount - cents(sh * px));
+    };
+    if (date === '2026-07-04') sprIn(1000, 'Pilot program contribution', 'government_seed');
+    if (dom === 15 && date >= '2026-07-15') sprIn(100, 'Contribution from debit card', 'debit_card_funding');
+    if (dom === 28 && [8, 11].includes(d.getMonth())) { const amount = cents(A.spr.pos.VTI.sh * 0.85); A.spr.cash = cents(A.spr.cash + amount); A.spr.tx.push({ id: `SPR-${A.spr.tx.length + 1}`, date, kind: 'dividend', desc: 'Dividend from VTI', amount }); }
+    for (const key of ['brk', 'ira', 'k401', 'spr']) A[key].hist.push({ date, value: value(A[key], day) });
   }
   const last = n - 1;
-  for (const key of ['brk', 'ira', 'k401']) {
+  for (const key of ['brk', 'ira', 'k401', 'spr']) {
     const a = A[key];
     a.positions = Object.entries(a.pos).map(([ticker, p]) => ({ ticker, description: SECURITIES[ticker].name, shares: p.sh, lastPrice: price(ticker, last), marketValue: cents(p.sh * price(ticker, last)), costBasis: p.cost }));
     a.total = value(a, last);

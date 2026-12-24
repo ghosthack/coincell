@@ -1,0 +1,103 @@
+// Trump Accounts (trumpaccount.com), a child's account kept by Robinhood, by capture. Its home page
+// asks Robinhood for the accounts in this login and for which of them are the children's accounts;
+// its history page asks for the money paid in and the dividends. What the home page does not ask
+// (the holdings and what the account is worth) is asked here, from the page, the same way the page
+// asks the rest: to the same host, with the same headers, which never leave the page.
+// Written from a masked recording of one child's account. Values were not kept, so the words the
+// answers use for a deposit or a finished transfer are not confirmed: lines that cannot be read are
+// counted and reported, never guessed at.
+
+const ACCOUNTS = /\/accounts\/\?(.*&)?default_to_all_accounts=/, STATE = /\/golden_eagle\/dashboard\/state\b/;
+const POSITIONS = /\/positions\/\?account_number=/, PORTFOLIO = /\/portfolios\/[^/?]+\/?(\?|$)/, INSTRUMENTS = /\/instruments\/\?(.*&)?ids=/, QUOTES = /\/marketdata\/quotes\/\?(.*&)?ids=/;
+const TRANSFERS = /\/paymenthub\/unified_transfers\//, DIVIDENDS = /\/dividends\/\?/;
+const num = (v) => { const n = Number(String(v ?? '').replace(/[$,]/g, '')); return v == null || v === '' || !Number.isFinite(n) ? null : n; };
+const day = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? String(v).slice(0, 10) : null);
+const cents = (n) => Math.round(n * 100) / 100;
+
+// The children's account numbers, from the tabs the home page shows one per child.
+export function childAccounts(state) {
+  return (state?.hasApplicationsOrAccounts?.tabs ?? []).map((t) => ({ number: String(t.approvedInvested?.accountNumber ?? ''), name: t.approvedInvested?.firstName || t.title || '' })).filter((t) => t.number);
+}
+
+export default {
+  loggedOut: /^\/(login|sign-?in|signup)\b/i,
+  describe: [ACCOUNTS, STATE, POSITIONS, PORTFOLIO, TRANSFERS, DIVIDENDS],
+  steps: [{
+    go: '/home', waitFor: [ACCOUNTS, STATE],
+    // Runs in the page.
+    act: async () => {
+      const seen = () => window.__coincellCapture ?? [];
+      const find = (re) => seen().find((e) => re.test(e.url) && e.status < 400 && e.body);
+      const accountsAt = /\/accounts\/\?(.*&)?default_to_all_accounts=/, stateAt = /\/golden_eagle\/dashboard\/state\b/;
+      const accounts = find(accountsAt);
+      if (!accounts) return { error: 'The page did not load the accounts. Is this the Trump Accounts site, logged in?' };
+      // The page's own request for the accounts carries what Robinhood wants with each question.
+      const headers = accounts.sent?.headers ?? {};
+      const base = new URL(accounts.url).origin;
+      const kids = (find(stateAt)?.body?.hasApplicationsOrAccounts?.tabs ?? []).map((t) => String(t.approvedInvested?.accountNumber ?? '')).filter(Boolean);
+      const numbers = kids.length ? kids : (accounts.body.results ?? []).map((a) => String(a.account_number ?? '')).filter(Boolean);
+      const get = (path) => fetch(base + path, { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const ids = new Set();
+      for (const n of numbers) {
+        const held = await get(`/positions/?account_number=${encodeURIComponent(n)}&nonzero=true`);
+        for (const p of held?.results ?? []) if (p.instrument_id) ids.add(p.instrument_id);
+        await get(`/portfolios/${encodeURIComponent(n)}/`);
+      }
+      if (ids.size) { const list = [...ids].join(','); await get(`/instruments/?ids=${list}`); await get(`/marketdata/quotes/?ids=${list}`); }
+      return { detail: [`${numbers.length} child account${numbers.length === 1 ? '' : 's'}${kids.length ? '' : ' (none named as a child\'s: every account read)'}, ${ids.size} holding${ids.size === 1 ? '' : 's'}`] };
+    },
+  }, { go: '/account/history', waitFor: [TRANSFERS], timeout: 25_000, optional: true }],
+
+  build(captured) {
+    const good = (re) => captured.filter((c) => re.test(c.url) && c.status < 400 && c.body);
+    const accounts = (good(ACCOUNTS).at(-1)?.body?.results ?? []);
+    const kids = childAccounts(good(STATE).at(-1)?.body);
+    const numbers = kids.length ? kids : accounts.map((a) => ({ number: String(a.account_number ?? ''), name: '' })).filter((a) => a.number);
+    if (!numbers.length) throw new Error('No child\'s account was found in this login. Open its home page, then press the button again.');
+    const instruments = new Map(good(INSTRUMENTS).flatMap((c) => c.body.results ?? []).filter((i) => i?.id).map((i) => [i.id, i]));
+    const quotes = new Map(good(QUOTES).flatMap((c) => c.body.results ?? []).filter((q) => q?.instrument_id).map((q) => [q.instrument_id, q]));
+    const symbolOf = (url) => [...instruments.values()].find((i) => i.url && i.url === url)?.symbol;
+    let unread = 0;
+    const out = numbers.map(({ number, name }) => {
+      const account = accounts.find((a) => String(a.account_number) === number);
+      const cash = num(account?.portfolio_cash ?? account?.cash) ?? 0;
+      const portfolio = good(PORTFOLIO).filter((c) => c.url.includes(`/portfolios/${number}`)).at(-1)?.body;
+      const positions = good(POSITIONS).filter((c) => c.url.includes(`account_number=${encodeURIComponent(number)}`)).at(-1)?.body?.results;
+      if (!positions && !portfolio) return null;   // not asked about, or not answered
+      const holdings = (positions ?? []).map((p) => {
+        const i = instruments.get(p.instrument_id) ?? {}, q = quotes.get(p.instrument_id) ?? {}, quantity = num(p.quantity);
+        const price = num(q.last_extended_hours_trade_price) ?? num(q.last_trade_price);
+        if (quantity == null || price == null) { unread++; return null; }
+        const avg = num(p.average_buy_price);
+        return { symbol: i.symbol ?? p.symbol ?? q.symbol ?? p.instrument_id, name: i.simple_name || i.name || null, quantity, price, value: cents(quantity * price), costBasis: avg == null ? null : cents(avg * quantity), assetType: 'Fund' };
+      }).filter(Boolean);
+      if (cash) holdings.push({ symbol: 'CASH', name: 'Cash', quantity: cash, price: 1, value: cents(cash), assetType: 'Cash' });
+      const counted = cents(holdings.reduce((s, h) => s + h.value, 0));
+      const balance = num(portfolio?.extended_hours_equity) ?? num(portfolio?.equity) ?? counted;
+      // Money paid in or taken out, and dividends. Buying and selling only moves money within the account.
+      const transactions = [];
+      for (const t of good(TRANSFERS).flatMap((c) => c.body.results ?? [])) {
+        if (![t.originating_account_id, t.receiving_account_id].map(String).includes(number)) continue;
+        if (/fail|cancel|revers|reject|declin/i.test(t.state ?? '')) continue;
+        const amount = num(t.net_amount) ?? num(t.amount), date = day(t.completed_at ?? t.created_at);
+        const out = /withdraw|out|push|debit/i.test(t.direction ?? '') ? true : /deposit|in|pull|credit/i.test(t.direction ?? '') ? false : String(t.originating_account_id) === number ? null : false;
+        if (amount == null || !date || out == null) { unread++; continue; }
+        transactions.push({ id: `transfer:${t.id}`, date, description: String(t.description || t.details?.purpose || 'Transfer').replace(/\s+/g, ' ').trim(), amount: out ? -Math.abs(amount) : Math.abs(amount) });
+      }
+      for (const d of good(DIVIDENDS).flatMap((c) => c.body.results ?? [])) {
+        if (String(d.account_number_rhs ?? '') !== number && d.account_number_rhs != null) continue;
+        if (!/paid/i.test(d.state ?? '')) continue;
+        const amount = num(d.amount), date = day(d.paid_at ?? d.payable_date);
+        if (amount == null || !date) { unread++; continue; }
+        transactions.push({ id: `dividend:${d.id}`, date, description: `Dividend from ${symbolOf(d.instrument) ?? 'a fund'}`, amount: Math.abs(amount) });
+      }
+      return { id: number, name: name ? `Trump Account (${name})` : 'Trump Account', type: 'investment', balance: cents(balance), holdings, transactions, gap: cents(balance - counted) };
+    }).filter(Boolean);
+    if (!out.length) throw new Error('Robinhood did not say what the account holds. Open its home page, then press the button again.');
+    const gaps = out.filter((a) => Math.abs(a.gap) > Math.max(1, Math.abs(a.balance) * 0.01)).length;
+    return {
+      accounts: out.map(({ gap, ...a }) => a),
+      note: `${out.reduce((n, a) => n + a.holdings.length, 0)} holdings, ${out.reduce((n, a) => n + a.transactions.length, 0)} transactions${unread ? `, ${unread} lines not understood` : ''}${gaps ? ', the holdings do not add up to what Robinhood says it is worth (its total is kept)' : ''}`,
+    };
+  },
+};

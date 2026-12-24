@@ -7,6 +7,7 @@ const { getAccounts, getTransactions, getNetWorth, getCashflow } = await import(
 const w = buildWorld().accounts;
 const truth = { 'harborline:chk': w.chk, 'harborline:sav': w.sav, 'kestrel:0085': w.kes, 'pinecrest:BANK-6604': w.pin, 'pinecrest:CARD-2219': w.pnc, 'juniper:CARD-3390': w.jun, 'orchard:card': { ...w.orc, bal: Math.round((w.orc.bal - w.orc.later) * 100) / 100 }, 'orchard:savings': w.ors, 'sierra:CARD-61004': w.sie, 'sierra:CARD-72009': w.sib, 'willow:CARD-7340': w.wil, 'marlow:CARD-6158': w.mar, 'vesper:balance': w.ves, 'marlow:balance': w.mrb, 'marlow:crypto': w.mrc, 'copperleaf:7731': w.cop,
   'meridian:Z31-553318': w.brk, 'meridian:R18-220764': w.ira, 'meridian:P40-009912': w.k401,
+  'sprout:800123456': w.spr,
   'lakeshore:0044871236': { ...w.mtg, tx: w.mtg.tx.map((t) => ({ ...t, amount: t.total })) } };
 let bad = 0;
 const check = (label, got, want) => { const ok = Math.abs(got - want) < 0.005; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${got} ${ok ? '' : `(expected ${want})`}`); };

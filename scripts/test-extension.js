@@ -29,10 +29,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coincell-ext-'));
 const env = { ...process.env, COINCELL_DEMO: '1', COINCELL_BRIDGE_LOG: bridgeLog(), COINCELL_EXTENSION_KEY: extensionKey(), COINCELL_DATA: path.join(tmp, 'data'), COINCELL_ORCHARD_AUTOLOGIN: '1' };   // Orchard's page signs itself in after 2 s, as you would
 const PARTS = ['send', 'refresh', 'plain', 'signin', 'refused'], part = process.argv[2], wants = (p) => part === p;
 if (!PARTS.includes(part)) throw new Error(`name a part: ${PARTS.join(', ')} (npm test runs them all)`);
-const GROUPS = { a: ['juniper', 'harborline', 'willow'], b: ['pinecrest', 'copperleaf', 'meridian', 'kestrel'], c: ['lakeshore', 'vesper', 'marlow', 'sierra', 'orchard'] };
+const GROUPS = { a: ['juniper', 'harborline', 'willow', 'sprout'], b: ['pinecrest', 'copperleaf', 'meridian', 'kestrel'], c: ['lakeshore', 'vesper', 'marlow', 'sierra', 'orchard'] };
 const group = GROUPS[process.argv[3]], has = (id) => group?.includes(id);
 if (['refresh', 'signin'].includes(part) && !group) throw new Error(`name a group of sites: ${part} ${Object.keys(GROUPS).join(', ')}`);
-const PORTS = { harborline: 4701, kestrel: 4702, copperleaf: 4703, meridian: 4704, lakeshore: 4705, pinecrest: 4708, juniper: 4709, orchard: 4710, sierra: 4711, willow: 4712, marlow: 4713, vesper: 4715 };
+const PORTS = { harborline: 4701, kestrel: 4702, copperleaf: 4703, meridian: 4704, lakeshore: 4705, pinecrest: 4708, juniper: 4709, orchard: 4710, sierra: 4711, willow: 4712, marlow: 4713, vesper: 4715, sprout: 4717 };
 const fail = (msg) => { console.error(`FAIL ${msg}`); process.exitCode = 1; };
 
 const demo = spawn('node', ['scripts/demo.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -60,6 +60,7 @@ try {
     4711: async (t) => { await t.fill('#eliloUserID', 'demo'); await t.fill('#eliloPassword', 'sierra-demo'); await t.click('#loginSubmit'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4712: async (t) => { await t.fill('#username', 'demo'); await t.fill('#password', 'willow-demo'); await t.click('#login'); await t.waitForSelector('#activity-ready', { state: 'attached' }); },
     4713: async (t) => { await t.fill('#email', 'demo'); await t.click('#btnNext'); await t.fill('#password', 'marlow-demo'); await t.click('#btnLogin'); await t.waitForSelector('#wallet-ready', { state: 'attached' }); },
+    4717: async (t) => { await t.fill('#email', 'demo'); await t.fill('#password', 'sprout-demo'); await t.click('button[type=submit]'); await t.waitForSelector('#kid'); },
     4715: async (t) => { await t.fill('#email', 'demo'); await t.click('#btnNext'); await t.fill('#password', 'vesper-demo'); await t.click('#btnLogin'); await t.click('#send-code'); await t.fill('#otp', await t.locator('#demo-code').innerText()); await t.waitForSelector('#home-ready', { state: 'attached' }); },
     4705: async (t) => { await t.fill('#user', 'demo'); await t.fill('#pw', 'lakeshore-demo'); await t.click('#signin'); await t.fill('#answer', await t.locator('#demo-answer').innerText()); await t.click('#continue'); await t.waitForSelector('#loan-summary'); },
   };
@@ -77,7 +78,7 @@ try {
   const dash = (p, body) => fetch(`http://localhost:4690${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify(body) } : undefined).then((r) => r.json());
   const until = async (what, test, ms = 90_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) { const st = await dash('/api/status'); if (test(st)) return st; } fail(`timed out waiting for ${what}`); return dash('/api/status'); };
   const states = (st) => st.institutions.filter((i) => i.readBy === 'extension' && (!group || has(i.id))).map((i) => `${i.id} ${i.progress?.state ?? 'idle'}`).join(', ');
-  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo', vesper: 'vesper-demo' };
+  const passwords = { harborline: 'harbor-demo', kestrel: 'kestrel-demo', copperleaf: 'copper-demo', meridian: 'meridian-demo', lakeshore: 'lakeshore-demo', pinecrest: 'pinecrest-demo', juniper: 'juniper-demo', sierra: 'sierra-demo', willow: 'willow-demo', marlow: 'marlow-demo', sprout: 'sprout-demo', vesper: 'vesper-demo' };
   const one = (s, id) => s.institutions.find((i) => i.id === id);
   const settledAll = (s) => !s.active && s.institutions.filter((i) => i.readBy === 'extension' && (!group || has(i.id))).every((i) => ['done', 'needs-login', 'failed'].includes(i.progress?.state));
   const notes = (id) => { const f = path.join(env.COINCELL_DATA, 'recordings', `${id}.signin.extension.jsonl`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
@@ -104,17 +105,17 @@ try {
 
   // One click sends everything.
   p = await popup(); await p.click('#send-all');
-  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 12, null, { timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelectorAll('#results .result').length >= 13, null, { timeout: 60_000 });
   const sent = await results(p);
   for (const line of sent) console.log('send all    ->', line);
-  if (sent.length !== 12 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
+  if (sent.length !== 13 || sent.some((l) => !l.startsWith('✓'))) fail('not every site was sent');
   await p.close();
 
   // Lakeshore keeps the loan's payments on a second site, behind its "Account Details" button: the send must have gone on to it.
   const lake = sent.find((l) => /Lakeshore/.test(l)) ?? '';
   if (!/then from "Account Details"/.test(lake)) fail(`Lakeshore's second site should have been reached and read: ${lake}`);
   const icons = Object.keys((await (await fetch('http://localhost:4690/api/overview')).json()).favicons ?? {});
-  const want = ['harborline', 'kestrel', 'copperleaf', 'meridian', 'lakeshore', 'pinecrest'].filter((id) => !icons.includes(id));
+  const want = ['harborline', 'kestrel', 'copperleaf', 'meridian', 'lakeshore', 'pinecrest', 'sprout'].filter((id) => !icons.includes(id));
   if (want.length) fail(`no icon was sent for ${want.join(', ')}`); else console.log(`icons       -> ${icons.length} sent by the extension`);
   const verify = spawnSync('node', ['scripts/verify-fake.js'], { cwd: root, env, encoding: 'utf8' });
   const lines = verify.stdout.trim().split('\n');
@@ -254,7 +255,7 @@ try {
   if (!/going to the site's home page/.test(harborNotes)) fail('Harborline shows a promotion after signing in; coincell should have gone on to its home page');
   else console.log('promotion   -> harborline landed on a promotion after signing in, and coincell went on to the accounts');
   }
-  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow', 'vesper'].filter(has)) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
+  for (const id of ['harborline', 'kestrel', 'copperleaf', 'meridian', 'pinecrest', 'juniper', 'sierra', 'willow', 'marlow', 'vesper', 'sprout'].filter(has)) if (one(st, id).progress.state !== 'done') fail(`${id} should have been signed in to and read: ${one(st, id).progress.message}`);
   if (has('lakeshore')) {
   if (one(st, 'lakeshore').progress.state !== 'needs-login' || !/cannot answer/.test(one(st, 'lakeshore').progress.message)) fail(`a security question should be left to the user: ${one(st, 'lakeshore').progress.message}`);
   else console.log('signs in    -> lakeshore:', one(st, 'lakeshore').progress.message);

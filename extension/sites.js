@@ -18,6 +18,7 @@ import apple from './sites/apple.js';
 import target from './sites/target.js';
 import paypal from './sites/paypal.js';
 import venmo from './sites/venmo.js';
+import trump from './sites/trump.js';
 
 export const TARGETS = { demo: 'http://localhost:4690', real: 'http://localhost:4680' };
 
@@ -74,6 +75,9 @@ export const SITES = [
   // No signIn: you sign in to Apple yourself. Its address is the same before and after, so the reader waits on the page (byHand).
   { id: 'apple', name: 'Apple', match: /^https:\/\/card\.apple\.com\//, capture: apple, target: 'real',
     home: 'https://card.apple.com/', loggedIn: /^https:\/\/card\.apple\.com\// },
+  // A child's Trump Account, kept by Robinhood. Its sign-in page is a guess until coincell has signed in once; any code or app prompt is left to you.
+  { id: 'trump', name: 'Trump Accounts', match: /^https:\/\/trumpaccount\.com\//, capture: trump, target: 'real',
+    home: 'https://trumpaccount.com/home', loggedIn: /^https:\/\/trumpaccount\.com\/(home|account)\b/, signIn: /^https:\/\/trumpaccount\.com\/(login|sign-?in)\b/ },
   { id: 'harborline', name: 'Harborline Bank (demo)', match: /^http:\/\/localhost:4701\//, file: 'sites/demo/harborline.js', target: 'demo',
     home: 'http://localhost:4701/accounts', loggedIn: /^http:\/\/localhost:4701\/accounts/,
     signIn: /^http:\/\/localhost:4701\/(login|verify)/, code: sender('harborline.example') },
@@ -107,6 +111,8 @@ export const SITES = [
     home: 'http://localhost:4715/', loggedIn: /^http:\/\/localhost:4715\/(?!signin)/, signIn: /^http:\/\/localhost:4715\/signin\b/, askCode: true, sends: /^\/signin$/ },
   { id: 'orchard', name: 'Orchard Card (demo)', match: /^http:\/\/localhost:4710\//, capture: apple, target: 'demo',   // the same reader as Apple, on a copy of its layout
     home: 'http://localhost:4710/', loggedIn: /^http:\/\/localhost:4710\// },
+  { id: 'sprout', name: 'Sprout Accounts (demo)', match: /^http:\/\/localhost:4717\//, capture: trump, target: 'demo',   // the same reader as Trump Accounts, on a copy of its layout
+    home: 'http://localhost:4717/home', loggedIn: /^http:\/\/localhost:4717\/(home|account)\b/, signIn: /^http:\/\/localhost:4717\/login\b/ },
 ];
 
 // (Lakeshore's second site is listed with it above; see `follow`.)
