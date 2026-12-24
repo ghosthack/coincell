@@ -881,7 +881,7 @@ createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c)
   // As the real home page: the children, from the panels' host (sent without an API version), and who is signed in; nothing about the account itself.
   if (path === '/home') return app(`Promise.all([get('/user/'), get('/golden_eagle/dashboard/state', false)])
       .then(([, state]) => { document.getElementById('app').innerHTML = '<h2 id="kid">' + state.hasApplicationsOrAccounts.tabs[0].title + '</h2><p>Investing for the future.</p>'; });`);
-  if (path === '/account/history') return app(`get('/paymenthub/unified_transfers/?page_size=20').then(() => get('/dividends/?account_numbers=&include_managed=true&page_size=20')).then(() => { document.getElementById('app').innerHTML = '<h2 id="history">History</h2>'; });`);
+  if (path === '/account/history') return app(`get('/accounts/?default_to_all_accounts=true&include_managed=true&include_multiple_individual=true&include_pending_ownership_transition=true&is_default=false').then(() => get('/paymenthub/unified_transfers/?page_size=20', false)).then(() => get('/dividends/?account_numbers=&include_managed=true&page_size=20')).then(() => { document.getElementById('app').innerHTML = '<h2 id="history">History</h2>'; });`);
   return false;
 } });
 createSite({ port: 4718, name: 'Sprout data', color: '#2e7d32', handler: (c) => {

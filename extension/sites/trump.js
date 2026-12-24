@@ -11,6 +11,7 @@
 const ACCOUNTS = /\/accounts\/\?(.*&)?default_to_all_accounts=/, STATE = /\/golden_eagle\/dashboard\/state\b/;
 const POSITIONS = /\/positions\/\?account_number=/, PORTFOLIO = /\/portfolios\/[^/?]+\/?(\?|$)/, INSTRUMENTS = /\/instruments\/\?(.*&)?ids=/, QUOTES = /\/marketdata\/quotes\/\?(.*&)?ids=/;
 const TRANSFERS = /\/paymenthub\/unified_transfers\//, DIVIDENDS = /\/dividends\/\?/;
+const PANELS = /\/golden_eagle\/dashboard\/investing(\/portfolio_breakdown)?\?|\/portfolio\/performance\//;   // what the home page shows: kept as layout only, to learn from
 const num = (v) => { const n = Number(String(v ?? '').replace(/[$,]/g, '')); return v == null || v === '' || !Number.isFinite(n) ? null : n; };
 const day = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? String(v).slice(0, 10) : null);
 const cents = (n) => Math.round(n * 100) / 100;
@@ -22,7 +23,7 @@ export function childAccounts(state) {
 
 export default {
   loggedOut: /^\/(login|sign-?in|signup)\b/i,
-  describe: [ACCOUNTS, STATE, POSITIONS, PORTFOLIO, TRANSFERS, DIVIDENDS],
+  describe: [ACCOUNTS, STATE, POSITIONS, PORTFOLIO, INSTRUMENTS, QUOTES, TRANSFERS, DIVIDENDS, PANELS],
   steps: [{
     go: '/home', waitFor: [STATE],
     // Runs in the page.
@@ -35,12 +36,16 @@ export default {
       for (const end = Date.now() + 8000; Date.now() < end && !seen().some((e) => e.sent?.headers?.['x-robinhood-api-version'] && e.sent.headers.authorization); ) await new Promise((r) => setTimeout(r, 300));
       const other = seen().find((e) => e.sent?.headers?.['x-robinhood-api-version'] && e.sent.headers.authorization);
       const api = other ? { base: new URL(other.url).origin, headers: other.sent.headers } : { base: panels.base.replace('//bonfire.', '//api.'), headers: panels.headers };
-      const get = (to, path) => fetch(path.startsWith('http') ? path : to.base + path, { headers: to.headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      // How each question went, for the send's record: the answer's status or the kind of failure, never a value.
+      const how = [];
+      const get = (to, path) => fetch(path.startsWith('http') ? path : to.base + path, { headers: to.headers })
+        .then((r) => { how.push(`${path.replace(/\?.*/, '').replace(/\d{4,}/g, '#')} ${r.status}`); return r.ok ? r.json() : null; })
+        .catch((e) => { how.push(`${path.replace(/\?.*/, '').replace(/\d{4,}/g, '#')} ${e.name}`); return null; });
+      const named = (h) => Object.keys(h).sort().join(' ');
       const every = async (to, path) => { let page = await get(to, path); for (let i = 0; page?.next && i < 10; i++) page = await get(to, page.next); };   // one page after another, up to ten
       const kids = (state.body.hasApplicationsOrAccounts?.tabs ?? []).map((t) => String(t.approvedInvested?.accountNumber ?? '')).filter(Boolean);
       const accounts = await get(api, '/accounts/?default_to_all_accounts=true&include_managed=true&include_multiple_individual=true&include_pending_ownership_transition=true&is_default=false');
-      if (!accounts) return { error: 'Robinhood did not answer for the accounts in this login.' };
-      const numbers = kids.length ? kids : (accounts.results ?? []).map((a) => String(a.account_number ?? '')).filter(Boolean);
+      const numbers = kids.length ? kids : (accounts?.results ?? []).map((a) => String(a.account_number ?? '')).filter(Boolean);
       const ids = new Set();
       for (const n of numbers) {
         const held = await get(api, `/positions/?account_number=${encodeURIComponent(n)}&nonzero=true`);
@@ -50,8 +55,11 @@ export default {
       if (ids.size) { const list = [...ids].join(','); await get(api, `/instruments/?ids=${list}`); await get(api, `/marketdata/quotes/?ids=${list}`); }
       await every(panels, '/paymenthub/unified_transfers/?page_size=50');
       await every(api, `/dividends/?account_numbers=${numbers.map(encodeURIComponent).join(',')}&include_managed=true&page_size=50`);
-      return { detail: [`${numbers.length} child account${numbers.length === 1 ? '' : 's'}${kids.length ? '' : " (none named as a child's: every account read)"}, ${ids.size} holding${ids.size === 1 ? '' : 's'}, API version header ${other ? 'copied from the page' : 'not seen'}`] };
+      return { detail: [`${numbers.length} child account${numbers.length === 1 ? '' : 's'}, ${ids.size} holding${ids.size === 1 ? '' : 's'}; API host ${other ? 'seen' : 'not seen'}, its headers: ${named(api.headers)}; panels' headers: ${named(panels.headers)}`, ...how] };
     },
+  }, {
+    // If asking ourselves did not work, the child's history page asks for the accounts, money paid in and dividends itself.
+    go: '/account/history', waitFor: [ACCOUNTS], alsoWait: [TRANSFERS, DIVIDENDS], timeout: 30_000, optional: true,
   }],
 
   build(captured) {
