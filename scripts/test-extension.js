@@ -272,6 +272,10 @@ try {
   // Juniper signs in on the address of its account page, and takes the code in eight boxes of one digit (as Chase does).
   if (/code again/.test(notes('juniper')) || !/Digit 9 of 9/.test(notes('juniper'))) fail('Juniper\'s code page sits at its logged-in address; coincell should have waited there for the code'); else console.log('digit boxes -> juniper took the code one digit to a box, on a page whose address says you are in');
   }
+  // Sprout (as Trump Accounts) waits on a "check your other device" panel after the password, and leaving it calls the approval off.
+  if (has('sprout')) {
+    if (/going to the site's home page/.test(notes('sprout')) || !/waiting \(an approval was sent to the app\)/.test(notes('sprout'))) fail('coincell should have waited on Sprout\'s "check your other device" panel'); else console.log('device tap  -> coincell waited while Sprout\'s approval was on the other device');
+  }
   // Pinecrest's approval takes a while, and is called off if its page is left meanwhile.
   if (has('pinecrest')) {
   if (/going to the site's home page/.test(notes('pinecrest'))) fail('coincell left the page where Pinecrest waits for the approval'); else console.log('slow tap    -> coincell stayed on the page while Pinecrest waited for the approval');

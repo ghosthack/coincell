@@ -86,7 +86,9 @@ function onPage(step, data) {
   const card = cards.length >= 2 ? cards.find((c) => c.kind !== 'voice') : null;
   // A page with nothing but a button to have the code sent (askCode sites only).
   const sender = !data?.askCode || pass || code || user || push || choice || card ? null : buttons(document).find((b) => /^(send|text) (me )?(a |the |my )?code$/i.test(label(b)));
-  if (step === 'look') return { has: code ? 'code' : pass ? 'password' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : sender ? 'ask-code' : remember ? 'remember' : 'none', url: location.href,
+  // A page saying an approval has already been sent to the site's app, with nothing to press: wait on it, for leaving it calls the approval off.
+  const waiting = !(pass || code || user || push || choice || card || sender) && /check your (other )?(device|phone)|(sent|send) (a |an )?(device )?approval|approve (the |this )?(sign.?in|log.?in|request)|waiting for (your )?approval/i.test(document.body?.innerText ?? '');
+  if (step === 'look') return { has: code ? 'code' : pass ? 'password' : user ? 'user' : push ? 'push' : choice || card ? 'choose' : sender ? 'ask-code' : remember ? 'remember' : waiting ? 'waiting' : 'none', url: location.href,
     sig: choice ? options.map((o) => o.text.replace(/\d/g, '9').slice(0, 30)).join('|') : card ? cards.map((c) => c.kind).join('|') : '' };
   if (step === 'choose' && !choice && card) { tickRemember(); 
     // The card's own text is pressed, and the press travels up to whatever the card is made of, unless
@@ -362,6 +364,11 @@ export async function signIn(site, tab, say, { whateverTheAddress = false } = {}
     }
     const has = now.status === 'complete' ? (site.signIn.test(now.url ?? '') ? await look() : 'elsewhere') : 'none';
     if (has === 'blocked') return { ok: false, message: 'Chrome has not been told this extension may fill in this site. Press "Allow sign-in help" in the extension\'s popup.' };
+    if (has === 'waiting') {   // an approval was sent to the site's app: stay, and ask you to approve it
+      if (!awaitingTap) { const asks = await run('outline').then((r) => r[0]?.result?.headings?.at(-1)).catch(() => ''); await note('waiting (an approval was sent to the app)'); await say(`${asks ? `The site says: “${asks}”.` : ''} Approve the sign-in in its app.`.trim(), 'needs-approval'); awaitingTap = true; patience = 260; }
+      if (++quiet > patience) return { ok: false, message: 'The sign-in was not approved in time. Approve it in the app, or log in yourself; it will be read as soon as you are in.' };
+      await sleep(700); continue;
+    }
     if (has === 'none' || has === 'elsewhere') {   // still loading, on its way somewhere, or a page with nothing to fill in
       if (has === 'none' && now.status === 'complete') calm++;
       away = has === 'elsewhere' && now.status === 'complete' ? away + 1 : 0;

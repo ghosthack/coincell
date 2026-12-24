@@ -865,10 +865,13 @@ createSite({ port: 4706, name: 'Demo Mail', color: '#5f6368', handler: (c) => {
 // ---------- 4717 Sprout Accounts, and its data on 4718 (a child's account, as Trump Accounts is) ----------
 // The page is on one host and its data on another, as trumpaccount.com's is on Robinhood's: the page
 // keeps a token and sends it, with an API version, on every question. Without both, nothing is answered.
-const sproutTokens = new Set(), SPROUT = 'http://localhost:4717', SPROUT_API = 'http://localhost:4718';
+const sproutTokens = new Set(), sproutChallenges = new Map(), SPROUT = 'http://localhost:4717', SPROUT_API = 'http://localhost:4718';
 createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c) => {
   const { path, method, world } = c;
-  if (path === '/login' && method === 'POST') { const b = c.body(); if (b.username !== 'demo' || b.password !== 'sprout-demo') return c.json({ detail: 'Unable to log in with provided credentials.' }, 400); const token = randomUUID(); sproutTokens.add(token); return c.json({ access_token: token, token_type: 'Bearer' }); }
+  // As Robinhood does: a right password is not enough. An approval goes to the app on another device, and the login page
+  // waits on a "check your other device" panel. Here it is approved by itself after 9 s; leaving the page calls it off.
+  if (path === '/login' && method === 'POST') { const b = c.body(); if (b.username !== 'demo' || b.password !== 'sprout-demo') return c.json({ detail: 'Unable to log in with provided credentials.' }, 400); const id = randomUUID(); sproutChallenges.set(id, Date.now()); return c.json({ verification_workflow: { id, type: 'device_approval' } }); }
+  if (path.startsWith('/login/approval/')) { const at = sproutChallenges.get(path.split('/').pop()); if (!at) return c.json({ status: 'expired' }); if (Date.now() - at < 9000) return c.json({ status: 'pending' }); sproutChallenges.delete(path.split('/').pop()); const token = randomUUID(); sproutTokens.add(token); return c.json({ status: 'approved', access_token: token }); }
   const app = (body) => c.html(`<div class="box" id="app">Loading</div><script>
     const token = localStorage.getItem('sprout_token'), api = '${SPROUT_API}';
     const get = (p, versioned = true) => fetch(api + p, { headers: { authorization: 'Bearer ' + token, ...(versioned ? { 'x-robinhood-api-version': '1.431.4' } : {}), 'x-timezone-id': 'America/New_York' } }).then((r) => { if (r.status === 401) { localStorage.removeItem('sprout_token'); location.href = '/login'; } return r.json(); });
@@ -876,7 +879,10 @@ createSite({ port: 4717, name: 'Sprout Accounts', color: '#2e7d32', handler: (c)
     ${body}</script>`);
   if (path === '/login') return c.html(`<div class="box"><h2>Log in to Sprout Accounts</h2><form id="f"><label>Email<input id="email" name="username" type="text" autocomplete="username"></label><label>Password<input id="password" name="password" type="password" autocomplete="current-password"></label><button type="submit">Log In</button></form><p class="err" id="bad"></p><p>Demo login: <code>demo</code> / <code>sprout-demo</code></p></div><script>
     document.getElementById('f').onsubmit = async (e) => { e.preventDefault(); const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('email').value, password: document.getElementById('password').value }) });
-      if (!r.ok) { document.getElementById('bad').textContent = 'Unable to log in with provided credentials.'; return; } localStorage.setItem('sprout_token', (await r.json()).access_token); location.href = '/home'; };</script>`);
+      if (!r.ok) { document.getElementById('bad').textContent = 'Unable to log in with provided credentials.'; return; }
+      const { verification_workflow: w } = await r.json(), box = document.querySelector('.box');
+      box.innerHTML = '<h2>Logging in...</h2><h3>Check your other device to verify your identity</h3><p>We just sent a device approval to your other device. Open the Sprout Accounts app on that device to approve. (Demo: approved by itself in a few seconds.)</p><p>Don’t see anything in your app?</p><button type="button">Close</button> <button type="button">Resend device approval</button> <button type="button">Send text instead</button>';
+      for (;;) { await new Promise((ok) => setTimeout(ok, 1500)); const s = await (await fetch('/login/approval/' + w.id)).json(); if (s.status === 'approved') { localStorage.setItem('sprout_token', s.access_token); location.href = '/home'; return; } if (s.status !== 'pending') { location.reload(); return; } } };</script>`);
   if (path === '/' ) return c.redirect('/home');
   // As the real home page: the children, from the panels' host (sent without an API version), and who is signed in; nothing about the account itself.
   if (path === '/home') return app(`Promise.all([get('/user/'), get('/golden_eagle/dashboard/state', false)])
