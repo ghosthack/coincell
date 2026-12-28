@@ -141,9 +141,18 @@ export default {
         const plans = person.assets.filter((x) => x.acctNum && x.acctType === 'WPS' && /defined contribution/i.test(x.acctSubType ?? '') && x.workplacePlanDetail?.clientId);
         let contribs = 0;
         for (const [i, a] of plans.entries()) {
-          const res = await fetch('/ftgw/digital/portfolio/api/GetDCContributions', { method: 'POST', credentials: 'include', headers: { ...json, ...token },
-            body: JSON.stringify({ entityDetails: [{ entityId: a.acctNum, acctNum: a.acctNum, acctType: a.acctType, clientId: a.workplacePlanDetail.clientId }] }) }).catch(() => null);
-          const got = res?.ok ? await res.clone().json().catch(() => null) : null, list = got?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail;
+          // A plan is named by its account number; some answer only to their plan number instead.
+          const ask = (entityId) => fetch('/ftgw/digital/portfolio/api/GetDCContributions', { method: 'POST', credentials: 'include', headers: { ...json, ...token },
+            body: JSON.stringify({ entityDetails: [{ entityId, acctNum: a.acctNum, acctType: a.acctType, clientId: a.workplacePlanDetail.clientId }] }) }).catch(() => null);
+          const read = async (res) => (res?.ok ? await res.clone().json().catch(() => null) : null);
+          let res = await ask(a.acctNum), got = await read(res), list = got?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail;
+          const planId = a.workplacePlanDetail.planId;
+          if (!list?.length && planId && planId !== a.acctNum) {
+            await sleep(350);
+            const again = await ask(planId), more = await read(again), moreList = more?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail;
+            detail.push(`contributions for plan ${i + 1}: asked again by plan number: status ${again?.status ?? 'none'}, ${moreList?.length ? 'figures' : more ? `keys ${Object.keys(more).join('+')}` : 'no JSON'}`);
+            if (moreList?.length) [res, got, list] = [again, more, moreList];
+          } else if (!list?.length) detail.push(`contributions for plan ${i + 1}: its plan number is ${planId ? 'the same as its account number' : 'not given'}`);
           if (list?.length) contribs++;
           // Why a plan gave nothing, for the send record: the answer's status and outline, no amounts.
           else detail.push(`contributions for plan ${i + 1} (${a.workplacePlanDetail.planTypeName ?? 'plan'}, ${a.gainLossBalanceDetail?.totalMarketVal ? 'non-zero' : 'zero'} balance): status ${res?.status ?? 'none'}, ${got ? `keys ${Object.keys(got).join('+')}${got.sysMsg ? `, message ${JSON.stringify(got.sysMsg).slice(0, 160)}` : ''}${got.contribAcctDetail ? `, inside ${JSON.stringify(got.contribAcctDetail).replace(/\d/g, '#').slice(0, 200)}` : ''}` : 'no JSON'}`);
