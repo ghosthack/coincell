@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PUBLIC_DIR, DEMO, ROOT, dataPath } from './paths.js';
-import { checkYear } from './contributions.js';
+import { checkYear, REFUND_FORM } from './contributions.js';
 import { getAccounts, getContributions, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports, backUpToday, lastBackupDay } from './db.js';
 import { poll, command, extension, active, progressBy, setProgress, nextRun, offerCode, takeCode, trace, tracing, fromOurExtension } from './bridge.js';
 import { compareWithLastTime } from './checks.js';
@@ -100,7 +100,15 @@ const server = http.createServer(async (req, res) => {
       case 'GET /api/holdings': return json(res, 200, getHoldings());
       case 'GET /api/contributions': {
         const names = Object.fromEntries(BANKS.map((b) => [b.id, b.name]));
-        return json(res, 200, getContributions().map(({ year, plans }) => checkYear(year, plans.map((p) => ({ ...p, bank_name: names[p.bank] ?? p.bank })))));
+        const form = fs.existsSync(dataPath('documents', REFUND_FORM)) ? `/api/document?name=${REFUND_FORM}` : null;
+        return json(res, 200, getContributions().map(({ year, plans }) => ({ ...checkYear(year, plans.map((p) => ({ ...p, bank_name: names[p.bank] ?? p.bank }))), form })));
+      }
+      case 'GET /api/document': {   // a paper kept in the data folder's documents/ (a blank form, say), opened from the dashboard
+        const name = url.searchParams.get('name') ?? '';
+        const file = /^[\w-][\w.-]*\.pdf$/.test(name) ? dataPath('documents', name) : null;
+        if (!file || !fs.existsSync(file)) return json(res, 404, { error: 'No such document' });
+        res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${name}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': 'sandbox' });
+        return res.end(fs.readFileSync(file));
       }
       case 'GET /api/cashflow': return json(res, 200, getCashflow());
       case 'GET /api/insights': return json(res, 200, getInsights());

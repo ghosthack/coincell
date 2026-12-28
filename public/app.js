@@ -305,16 +305,29 @@ function drawContributions(years) {
     { label: 'Room left in plan', num: true, title: 'Under the per-plan limit, for after-tax ("mega backdoor") money if the plan allows it', get: (r) => (r.room == null ? '–' : money(r.room)), cls: 'muted' },
     { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
   ], y.plans, '');
-  const unsplit = y.plans.filter((p) => !p.split), names = (list) => list.map((p) => p.name).join(' and ');
-  const after = `If any of it was after-tax money, that part does not count, so check each plan's contributions by source. If you are over, ask the plan for an excess deferral refund before April 15, ${y.year + 1}; left in, it is taxed twice.`;
-  $('contrib-alert').hidden = !y.upTo;
-  if (y.over) $('contrib-alert').replaceChildren(el('b', {}, '⚠ Possibly over the limit. '),
-    `You put in ${money(y.yours)} in ${y.year}, ${money(y.over)} more than the ${money(lim.yours, whole)} you can put in yourself, pre-tax and Roth together, across all jobs${unsplit.length ? `, and ${money(y.unsplit)} more went into ${names(unsplit)}, which did not say whose money it was` : ''}. ${after}`);
-  else if (y.upTo) $('contrib-alert').replaceChildren(el('b', {}, `⚠ Possibly over the limit, by up to ${money(y.upTo)}. `),
-    `You put in ${money(y.yours)} in ${y.year}${y.yours ? '' : ' that coincell can tell is yours'}, and ${money(y.unsplit)} went into ${names(unsplit)}, which did not say whose money it was. If more than ${money(Math.max(0, lim.yours - y.yours))} of that was yours (pre-tax or Roth), you are over the ${money(lim.yours, whole)} you can put in yourself across all jobs. ${after}`);
+  // A year over the limit stays at the top until its refund deadline has passed, whichever year is shown:
+  // in January the new year's figures arrive, and that is when last year's W-2s do too.
+  const todayIso = new Date().toLocaleDateString('en-CA');
+  const unsplit = y.plans.filter((p) => !p.split);
+  const flagged = years.filter((x) => x.upTo && (x === y || todayIso <= x.refundBy));
+  $('contrib-alert').hidden = !flagged.length;
+  $('contrib-alert').replaceChildren(...flagged.map((x) => el('div', { class: 'contrib-year' }, ...overLimit(x))));
   $('contrib-foot').textContent = lim
     ? `${y.year}: you put in ${money(y.yours)} of the ${money(lim.yours, whole)} allowed per person (${y.over ? 'over' : `${money(lim.yours - y.yours)} left`})${unsplit.length ? `, plus ${money(y.unsplit)} of unknown split` : ''}; employers put in ${money(y.employer)}. Each plan can take ${money(lim.total, whole)} in all. Figures are each plan's year-to-date total when last read; catch-up amounts for age 50+ are not counted.`
     : `${y.year}: you put in ${money(y.yours)}; employers put in ${money(y.employer)}. The limits for ${y.year} are not in coincell yet.`;
+}
+
+/** What to say about a year over the per-person limit (or possibly over), and what to do about it. */
+function overLimit(y) {
+  const lim = y.limit, whole = { maximumFractionDigits: 0 }, unsplit = y.plans.filter((p) => !p.split), names = (list) => list.map((p) => p.name).join(' and ');
+  const by = fmtDate(y.refundBy, { month: 'long', day: 'numeric', year: 'numeric' });
+  const what = y.over
+    ? [el('b', {}, `⚠ ${y.year}: possibly over the limit${y.upTo > y.over ? `, by ${money(y.over)} to ${money(y.upTo)}` : ` by ${money(y.over)}`}. `),
+      `You put in ${money(y.yours)}, more than the ${money(lim.yours, whole)} you can put in yourself, pre-tax and Roth together, across all jobs${unsplit.length ? `, and ${money(y.unsplit)} more went into ${names(unsplit)}, which did not say whose money it was` : ''}. If any of it was after-tax money, that part does not count. `]
+    : [el('b', {}, `⚠ ${y.year}: possibly over the limit, by up to ${money(y.upTo)}. `),
+      `You put in ${money(y.yours)}${y.yours ? '' : ' that coincell can tell is yours'}, and ${money(y.unsplit)} went into ${names(unsplit)}, which did not say whose money it was. If more than ${money(Math.max(0, lim.yours - y.yours))} of that was yours (pre-tax or Roth), you are over the ${money(lim.yours, whole)} you can put in yourself across all jobs. `];
+  const form = y.form ? el('a', { href: y.form, target: '_blank', rel: 'noopener' }, 'Return of Excess Contributions form') : 'Return of Excess Contributions form';
+  return [...what, el('br'), el('b', {}, 'To fix it: '), `when your ${y.year} W-2s arrive, fill in the `, form, ` (402(g) excess deferral, year ${y.year}) and send it with every W-2 in the NetBenefits app, Actions → Send a document, by ${by}. Left in, the excess is taxed twice.`];
 }
 
 // ---------- what you own, by kind ----------

@@ -120,6 +120,8 @@
   p.bad { color: var(--critical); }
   .contrib-alert { margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid var(--critical); background: color-mix(in srgb, var(--critical) 8%, transparent); border-radius: 4px; font-size: 14px; line-height: 1.45; }
   .contrib-alert b { color: var(--critical); }
+  .contrib-alert .contrib-year + .contrib-year { margin-top: 10px; }
+  .contrib-alert a { color: inherit; }
   .inline-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .inline-form input { height: 26px; font-size: 12px; width: 220px; }
   dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); color: var(--text-primary); padding: 20px; width: min(380px, calc(100vw - 48px)); }
@@ -258,7 +260,7 @@
 
   <section class="card" id="contrib-section" hidden>
     <div class="card-head"><h2>Retirement contributions</h2><div class="seg" id="contrib-years" role="group" aria-label="Year"></div></div>
-    <p class="contrib-alert" id="contrib-alert" role="alert" hidden></p>
+    <div class="contrib-alert" id="contrib-alert" role="alert" hidden></div>
     <div class="scroll" id="contributions"></div>
     <div class="foot" id="contrib-foot"></div>
   </section>

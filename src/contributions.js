@@ -16,6 +16,10 @@ export const LIMITS = {
   2026: { yours: 24_500, total: 72_000 },
 };
 
+// Fidelity's form for asking a plan to pay back what went over, if it has been put in the data folder's
+// documents/ (it is Fidelity's, so it is not part of coincell). The dashboard links to it.
+export const REFUND_FORM = 'fidelity-return-of-excess-contributions.pdf';
+
 const round = (n) => Math.round(n * 100) / 100;
 const split = (p) => p.yours != null || p.employer != null;
 
@@ -34,6 +38,8 @@ export function checkYear(year, plans) {
   const past = (n) => (limit && n > limit.yours ? round(n - limit.yours) : 0);
   return {
     year, limit, yours, employer, unsplit,
+    // The refund must be asked for by then: Fidelity's form says April 1 (the IRS allows until April 15).
+    refundBy: `${year + 1}-04-01`,
     over: past(yours), upTo: past(yours + unsplit),
     plans: plans.map((p) => {
       const total = split(p) ? round((p.yours ?? 0) + (p.employer ?? 0)) : p.total ?? 0;

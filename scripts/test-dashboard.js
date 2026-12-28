@@ -179,13 +179,25 @@ try {
   check('contributions: one row per plan, no alert under the limit', quiet[0] === 2 && quiet[1] && /\$23,000\.00 of the \$24,500 allowed per person \(\$1,500\.00 left\)/.test(quiet[2]), quiet);
   await plans(22000, 5000); await p.reload(); await p.locator('#contributions table').waitFor();
   const loud = await p.evaluate(() => [document.querySelector('#contrib-alert').hidden, document.querySelector('#contrib-alert').textContent]);
-  check('contributions: over the limit across two jobs says by how much, and what to do', !loud[0] && /\$2,500\.00 more than the \$24,500/.test(loud[1]) && /April 15, 2027/.test(loud[1]), loud);
+  check('contributions: over the limit across two jobs says by how much, and what to do', !loud[0] && /2026: possibly over the limit by \$2,500\.00/.test(loud[1]) && /more than the \$24,500/.test(loud[1]) && /by April 1, 2027/.test(loud[1]) && /Send a document/.test(loud[1]), loud);
   await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'meridian', snapshot: { accounts: [
     { id: 'old', name: 'Old job 401(k)', type: 'retirement', balance: 40000, contributions: [{ year: 2026, yours: 24000, employer: 12000 }] },
     { id: 'new', name: 'New job 401(k)', type: 'retirement', balance: 5000, contributions: [{ year: 2026, total: 3000 }] }] } }) });
   await p.reload(); await p.locator('#contributions table').waitFor();
   const unsure = await p.evaluate(() => [document.querySelector('#contrib-alert').hidden, document.querySelector('#contrib-alert').textContent, [...document.querySelectorAll('#contributions tbody tr')].find((r) => /New job/.test(r.textContent))?.children[2].textContent]);
   check('contributions: a plan that did not say whose money it was gives "by up to"', !unsure[0] && /by up to \$2,500\.00/.test(unsure[1]) && /more than \$500\.00 of that was yours/.test(unsure[1]) && unsure[2] === 'not said', unsure);
+  // January: the new year's figures arrive, and last year's reminder stays on top until its deadline, with the form.
+  fs.mkdirSync(path.join(tmp, 'documents'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'documents', 'fidelity-return-of-excess-contributions.pdf'), '%PDF-1.4\n%made up for the test\n');
+  await fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'meridian', snapshot: { accounts: [
+    { id: 'new', name: 'New job 401(k)', type: 'retirement', balance: 6000, contributions: [{ year: 2027, yours: 900, employer: 0 }] }] } }) });
+  await p.reload(); await p.locator('#contributions table').waitFor();
+  const january = await p.evaluate(() => [[...document.querySelectorAll('#contrib-years button')].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`).join(), document.querySelector('#contrib-alert').hidden, document.querySelector('#contrib-alert').textContent, document.querySelector('#contrib-alert a')?.getAttribute('href')]);
+  const stillDue = new Date().toLocaleDateString('en-CA') <= '2027-04-01';
+  check('contributions: with a new year shown, last year\'s reminder stays until its deadline, with the form', /^2027:true,2026:false$/.test(january[0]) && january[1] === !stillDue && (!stillDue || (/2026: possibly over/.test(january[2]) && january[3] === '/api/document?name=fidelity-return-of-excess-contributions.pdf')), january);
+  const doc = await fetch(`http://localhost:4690${january[3] ?? '/api/document?name=fidelity-return-of-excess-contributions.pdf'}`);
+  check('contributions: the form opens as a PDF, and nothing outside documents/ does', doc.status === 200 && doc.headers.get('content-type') === 'application/pdf' && (await doc.text()).startsWith('%PDF')
+    && (await fetch('http://localhost:4690/api/document?name=../coincell.sqlite')).status === 404 && (await fetch('http://localhost:4690/api/document?name=.hidden.pdf')).status === 404, doc.status);
   if (process.argv[2]) await p.locator('#contrib-section').screenshot({ path: process.argv[2] + '/contributions.png' });
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
