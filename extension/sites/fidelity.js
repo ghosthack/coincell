@@ -246,7 +246,7 @@ export default {
     }
     // This year's contributions per workplace plan. Each answer is for the one plan it was asked about;
     // should one ever hold several, they are told apart by plan number.
-    const year = Number(today().slice(0, 4));
+    const year = Number(today().slice(0, 4)), contribNotes = [];
     for (const c of captured) {
       if (!/\/portfolio\/api\/GetDCContributions$/.test(c.url)) continue;
       const list = c.body?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail ?? [];
@@ -254,8 +254,10 @@ export default {
       const one = asked.entityDetails?.length === 1 ? accounts.get(asked.entityDetails[0].acctNum) : null;
       for (const item of list) {
         const a = list.length === 1 && one ? one : [...accounts.values()].find((x) => item.nbAcctDetail?.planId && context.assets.find((y) => y.acctNum === x.id)?.workplacePlanDetail?.planId === item.nbAcctDetail.planId);
-        const split = contributionSplit(item.yearToDateContrib?.yearToDateContrib);
+        const items = item.yearToDateContrib?.yearToDateContrib, split = contributionSplit(items);
         if (a && split) a.contributions = [{ year, ...split }];
+        // For the send record: the kinds the plan named and whether each came with a number. No amounts.
+        contribNotes.push(`contributions answer: ${a ? `account ${[...accounts.values()].indexOf(a) + 1}` : 'no account matched'}, ${Array.isArray(items) ? `kinds [${items.map((x) => `${x?.contribType ?? '?'}: ${typeof x?.amt}`).join('; ')}]` : `no list (keys ${Object.keys(item ?? {}).join('+')}${item?.yearToDateContrib ? `; inside ${Object.keys(item.yearToDateContrib).join('+')}` : ''})`}, ${split ? 'read' : 'not read'}`);
       }
     }
     // Holdings, from three places in turn. An account keeps what the first place that knows it says.
@@ -299,6 +301,7 @@ export default {
     const kinds = new Map(context.assets.map((x) => [x.acctNum, x]));
     const detail = out.map((a, i) => { const x = kinds.get(a.id) ?? {}; return `account ${i + 1}: ${x.acctType} / ${x.acctSubType}${x.managedAcctDetail ? ' / managed' : ''}${x.workplacePlanDetail?.planId ? ' / workplace plan' : ''}, balance ${a.balance ? 'non-zero' : 'zero'}, ${a.holdings?.length ?? 0} holdings, ${a.transactions.length} transactions, ${a.history?.length ?? 0} past values${a.contributions ? ', contributions this year' : ''}`; });
     const summaryPositions = captured.filter((c) => /\/portfolio\/api\/GetPositions$/.test(c.url));
+    detail.push(...contribNotes);
     detail.push(`summary positions answers: ${summaryPositions.length}, accounts in them: ${summaryPositions.map((c) => (c.body?.position?.acctDetails?.acctDetail ?? []).length).join(',')}, of which known: ${summaryPositions.map((c) => (c.body?.position?.acctDetails?.acctDetail ?? []).filter((d) => accounts.has(d.acctNum)).length).join(',')}`);
     return { accounts: out, drop, detail, note: `${drop.length ? `${drop.length} linked outside accounts left out, ` : ''}${holdings} holdings, ${out.reduce((s, a) => s + a.transactions.length, 0)} transactions, past values for ${histories} accounts${skipped ? `, ${skipped} skipped for accounts without a balance` : ''}` };
   },
