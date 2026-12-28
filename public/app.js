@@ -294,22 +294,26 @@ function drawContributions(years) {
     b.addEventListener('click', () => { contribYear = x.year; drawContributions(years); });
     return b;
   }));
-  const lim = y.limit;
+  const lim = y.limit, whole = { maximumFractionDigits: 0 };
+  const UNSPLIT = 'The plan said what came in, not whose money it was';
   table($('contributions'), [
     { label: 'Institution', get: (r) => named(r.bank, r.bank_name), cls: 'muted' },
     { label: 'Plan', get: (r) => r.name + (r.mask ? ` ••${r.mask}` : '') },
-    { label: 'You', num: true, title: lim ? `The percentage is the share of the ${money(lim.yours, { maximumFractionDigits: 0 })} you can put in yourself, across all jobs` : null, get: (r) => (lim ? withShare(money(r.yours), r.yours, lim.yours) : money(r.yours)) },
-    { label: 'Employer', num: true, get: (r) => money(r.employer) },
-    { label: 'Total', num: true, title: lim ? `The percentage is the share of the ${money(lim.total, { maximumFractionDigits: 0 })} that can go into one employer's plan` : null, get: (r) => (lim ? withShare(money(r.total), r.total, lim.total) : money(r.total)) },
+    { label: 'You', num: true, title: lim ? `The percentage is the share of the ${money(lim.yours, whole)} you can put in yourself, across all jobs` : null, get: (r) => (!r.split ? el('span', { title: UNSPLIT }, 'not said') : lim ? withShare(money(r.yours), r.yours, lim.yours) : money(r.yours)), cls: '' },
+    { label: 'Employer', num: true, get: (r) => (!r.split ? el('span', { title: UNSPLIT }, 'not said') : money(r.employer)) },
+    { label: 'Total', num: true, title: lim ? `The percentage is the share of the ${money(lim.total, whole)} that can go into one employer's plan` : null, get: (r) => (lim ? withShare(money(r.total), r.total, lim.total) : money(r.total)) },
     { label: 'Room left in plan', num: true, title: 'Under the per-plan limit, for after-tax ("mega backdoor") money if the plan allows it', get: (r) => (r.room == null ? '–' : money(r.room)), cls: 'muted' },
     { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
   ], y.plans, '');
-  $('contrib-alert').hidden = !y.over;
+  const unsplit = y.plans.filter((p) => !p.split), names = (list) => list.map((p) => p.name).join(' and ');
+  const after = `If any of it was after-tax money, that part does not count, so check each plan's contributions by source. If you are over, ask the plan for an excess deferral refund before April 15, ${y.year + 1}; left in, it is taxed twice.`;
+  $('contrib-alert').hidden = !y.upTo;
   if (y.over) $('contrib-alert').replaceChildren(el('b', {}, '⚠ Possibly over the limit. '),
-    `You put in ${money(y.yours)} across ${y.plans.length} plan${y.plans.length === 1 ? '' : 's'} in ${y.year}, ${money(y.over)} more than the ${money(lim.yours, { maximumFractionDigits: 0 })} you can put in yourself, pre-tax and Roth together, across all jobs. `
-    + `If any of that is after-tax money it does not count, so check each plan's contributions by source. If it is over, ask the plan for an excess deferral refund before April 15, ${y.year + 1}; left in, it is taxed twice.`);
+    `You put in ${money(y.yours)} in ${y.year}, ${money(y.over)} more than the ${money(lim.yours, whole)} you can put in yourself, pre-tax and Roth together, across all jobs${unsplit.length ? `, and ${money(y.unsplit)} more went into ${names(unsplit)}, which did not say whose money it was` : ''}. ${after}`);
+  else if (y.upTo) $('contrib-alert').replaceChildren(el('b', {}, `⚠ Possibly over the limit, by up to ${money(y.upTo)}. `),
+    `You put in ${money(y.yours)} in ${y.year}${y.yours ? '' : ' that coincell can tell is yours'}, and ${money(y.unsplit)} went into ${names(unsplit)}, which did not say whose money it was. If more than ${money(Math.max(0, lim.yours - y.yours))} of that was yours (pre-tax or Roth), you are over the ${money(lim.yours, whole)} you can put in yourself across all jobs. ${after}`);
   $('contrib-foot').textContent = lim
-    ? `${y.year}: you put in ${money(y.yours)} of the ${money(lim.yours, { maximumFractionDigits: 0 })} allowed per person (${y.over ? 'over' : `${money(lim.yours - y.yours)} left`}); employers put in ${money(y.employer)}. Each plan can take ${money(lim.total, { maximumFractionDigits: 0 })} in all. Figures are each plan's year-to-date total when last read; catch-up amounts for age 50+ are not counted.`
+    ? `${y.year}: you put in ${money(y.yours)} of the ${money(lim.yours, whole)} allowed per person (${y.over ? 'over' : `${money(lim.yours - y.yours)} left`})${unsplit.length ? `, plus ${money(y.unsplit)} of unknown split` : ''}; employers put in ${money(y.employer)}. Each plan can take ${money(lim.total, whole)} in all. Figures are each plan's year-to-date total when last read; catch-up amounts for age 50+ are not counted.`
     : `${y.year}: you put in ${money(y.yours)}; employers put in ${money(y.employer)}. The limits for ${y.year} are not in coincell yet.`;
 }
 

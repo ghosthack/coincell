@@ -77,6 +77,9 @@ export const MIGRATIONS = [
       PRIMARY KEY (account_id, year)
     ) STRICT`);
   },
+
+  // 4: a plan may say only what came in, not whose money it was: that total, with yours and the employer's unknown.
+  (db) => { db.exec('ALTER TABLE contributions ADD COLUMN total_cents INTEGER'); },
 ];
 
 const versionOf = (db) => db.prepare('PRAGMA user_version').get().user_version;

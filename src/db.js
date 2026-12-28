@@ -33,7 +33,8 @@ const TYPES = ['cash', 'investment', 'retirement', 'property', 'credit', 'loan']
  *     transactions?: [{ id?, date, description, amount, category?,
  *                      principal? }],        // loan payments: the part that reduces the debt
  *     history?: [{ date, balance }],          // past balances, used only to fill gaps
- *     contributions?: [{ year, yours?, employer? }] }] }   // workplace plans: what went in that year so far
+ *     contributions?: [{ year, yours?, employer?,          // workplace plans: what went in that year so far
+ *                       total? }] }] }                     // or only the total, when the plan did not say whose
  * `balance` is the account's contribution to net worth: debts are negative.
  * Transaction amounts follow the same rule: money leaving or a card purchase is negative.
  *
@@ -53,8 +54,8 @@ export function saveSnapshot(bankId, snap) {
   const delHoldings = db.prepare('DELETE FROM holdings WHERE account_id = ? AND date = ?');
   const insHolding = db.prepare(`INSERT OR REPLACE INTO holdings
     (account_id, date, symbol, name, quantity, price, value_cents, cost_basis_cents, asset_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const upContribution = db.prepare(`INSERT INTO contributions (account_id, year, yours_cents, employer_cents, as_of) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(account_id, year) DO UPDATE SET yours_cents = excluded.yours_cents, employer_cents = excluded.employer_cents, as_of = excluded.as_of`);
+  const upContribution = db.prepare(`INSERT INTO contributions (account_id, year, yours_cents, employer_cents, total_cents, as_of) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account_id, year) DO UPDATE SET yours_cents = excluded.yours_cents, employer_cents = excluded.employer_cents, total_cents = excluded.total_cents, as_of = excluded.as_of`);
   const upTxn = db.prepare(`INSERT INTO transactions (id, account_id, date, description, amount_cents, category, principal_cents)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, description = excluded.description,
     amount_cents = excluded.amount_cents, category = excluded.category, principal_cents = excluded.principal_cents`);
@@ -79,9 +80,9 @@ export function saveSnapshot(bankId, snap) {
         }
       }
       for (const c of a.contributions ?? []) {
-        const year = num(c.year), yours = cents(c.yours), employer = cents(c.employer);
-        if (!Number.isInteger(year) || (yours == null && employer == null)) { leftOut(1, 'contribution figure', 'year or amount'); continue; }
-        upContribution.run(id, year, yours, employer, date);
+        const year = num(c.year), yours = cents(c.yours), employer = cents(c.employer), total = yours == null && employer == null ? cents(c.total) : null;
+        if (!Number.isInteger(year) || (yours == null && employer == null && total == null)) { leftOut(1, 'contribution figure', 'year or amount'); continue; }
+        upContribution.run(id, year, yours, employer, total, date);
       }
       const seen = new Map();
       const transactions = (a.transactions ?? []).filter((t) => num(t.amount) != null);
@@ -155,7 +156,7 @@ export function removeAccounts(bankId, ids) {
 
 /** What went into workplace plans, per calendar year (newest first): [{ year, plans: [{ account_id, bank, name, mask, yours, employer, as_of }] }]. */
 export function getContributions() {
-  const rows = db.prepare(`SELECT c.year, c.account_id, a.bank, a.name, a.mask, c.yours_cents, c.employer_cents, c.as_of
+  const rows = db.prepare(`SELECT c.year, c.account_id, a.bank, a.name, a.mask, c.yours_cents, c.employer_cents, c.total_cents, c.as_of
     FROM contributions c JOIN accounts a ON a.id = c.account_id ORDER BY c.year DESC, a.bank, a.name`).all().map(dollars);
   return [...new Set(rows.map((r) => r.year))].map((year) => ({ year, plans: rows.filter((r) => r.year === year).map(({ year: _, ...r }) => r) }));
 }

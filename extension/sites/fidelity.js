@@ -140,9 +140,13 @@ export default {
         // own page shows, asked the way that page asks, one plan at a time.
         const plans = person.assets.filter((x) => x.acctNum && x.acctType === 'WPS' && /defined contribution/i.test(x.acctSubType ?? '') && x.workplacePlanDetail?.clientId);
         let contribs = 0;
-        for (const a of plans) {
-          const got = await post('/ftgw/digital/portfolio/api/GetDCContributions', { ...json, ...token }, { entityDetails: [{ entityId: a.acctNum, acctNum: a.acctNum, acctType: a.acctType, clientId: a.workplacePlanDetail.clientId }] });
-          if (got?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail?.length) contribs++;
+        for (const [i, a] of plans.entries()) {
+          const res = await fetch('/ftgw/digital/portfolio/api/GetDCContributions', { method: 'POST', credentials: 'include', headers: { ...json, ...token },
+            body: JSON.stringify({ entityDetails: [{ entityId: a.acctNum, acctNum: a.acctNum, acctType: a.acctType, clientId: a.workplacePlanDetail.clientId }] }) }).catch(() => null);
+          const got = res?.ok ? await res.clone().json().catch(() => null) : null, list = got?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail;
+          if (list?.length) contribs++;
+          // Why a plan gave nothing, for the send record: the answer's status and outline, no amounts.
+          else detail.push(`contributions for plan ${i + 1} (${a.workplacePlanDetail.planTypeName ?? 'plan'}, ${a.gainLossBalanceDetail?.totalMarketVal ? 'non-zero' : 'zero'} balance): status ${res?.status ?? 'none'}, ${got ? `keys ${Object.keys(got).join('+')}${got.sysMsg ? `, message ${JSON.stringify(got.sysMsg).slice(0, 160)}` : ''}${got.contribAcctDetail ? `, inside ${JSON.stringify(got.contribAcctDetail).replace(/\d/g, '#').slice(0, 200)}` : ''}` : 'no JSON'}`);
           await sleep(350);
         }
         detail.push(`contributions: ${contribs} of ${plans.length} workplace plans answered`);
@@ -260,6 +264,15 @@ export default {
         contribNotes.push(`contributions answer: ${a ? `account ${[...accounts.values()].indexOf(a) + 1}` : 'no account matched'}, ${Array.isArray(items) ? `kinds [${items.map((x) => `${x?.contribType ?? '?'}: ${typeof x?.amt}`).join('; ')}]` : `no list (keys ${Object.keys(item ?? {}).join('+')}${item?.yearToDateContrib ? `; inside ${Object.keys(item.yearToDateContrib).join('+')}` : ''})`}, ${split ? 'read' : 'not read'}`);
       }
     }
+    // A plan that gave no figures still lists what came in this year ("Contributions" lines), without
+    // saying whose money it was. That total is kept with the split unknown, so the limit check can say
+    // "possibly over, by up to".
+    for (const a of accounts.values()) {
+      const x = context.assets.find((y) => y.acctNum === a.id);
+      if (a.contributions || x?.acctType !== 'WPS' || !/defined contribution/i.test(x.acctSubType ?? '')) continue;
+      const lines = a.transactions.filter((t) => t.category === 'Contribution' && t.date.startsWith(String(year)));
+      if (lines.length) a.contributions = [{ year, total: Math.round(lines.reduce((s, t) => s + t.amount, 0) * 100) / 100 }];
+    }
     // Holdings, from three places in turn. An account keeps what the first place that knows it says.
     //   1. the rows behind the Positions table (ordinary brokerage accounts)
     //   2. a managed account's own positions list
@@ -299,7 +312,7 @@ export default {
     if (!out.length) throw new Error('Fidelity sent an account list, but none of the accounts carried a balance');
     // For the send record: one line per account saying what kind it is and what was found for it.
     const kinds = new Map(context.assets.map((x) => [x.acctNum, x]));
-    const detail = out.map((a, i) => { const x = kinds.get(a.id) ?? {}; return `account ${i + 1}: ${x.acctType} / ${x.acctSubType}${x.managedAcctDetail ? ' / managed' : ''}${x.workplacePlanDetail?.planId ? ' / workplace plan' : ''}, balance ${a.balance ? 'non-zero' : 'zero'}, ${a.holdings?.length ?? 0} holdings, ${a.transactions.length} transactions, ${a.history?.length ?? 0} past values${a.contributions ? ', contributions this year' : ''}`; });
+    const detail = out.map((a, i) => { const x = kinds.get(a.id) ?? {}; return `account ${i + 1}: ${x.acctType} / ${x.acctSubType}${x.managedAcctDetail ? ' / managed' : ''}${x.workplacePlanDetail?.planId ? ' / workplace plan' : ''}, balance ${a.balance ? 'non-zero' : 'zero'}, ${a.holdings?.length ?? 0} holdings, ${a.transactions.length} transactions, ${a.history?.length ?? 0} past values${a.contributions ? `, contributions this year${a.contributions[0].total != null ? ' (from activity, split unknown)' : ''}` : ''}`; });
     const summaryPositions = captured.filter((c) => /\/portfolio\/api\/GetPositions$/.test(c.url));
     detail.push(...contribNotes);
     detail.push(`summary positions answers: ${summaryPositions.length}, accounts in them: ${summaryPositions.map((c) => (c.body?.position?.acctDetails?.acctDetail ?? []).length).join(',')}, of which known: ${summaryPositions.map((c) => (c.body?.position?.acctDetails?.acctDetail ?? []).filter((d) => accounts.has(d.acctNum)).length).join(',')}`);

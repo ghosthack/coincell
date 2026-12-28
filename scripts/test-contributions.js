@@ -36,6 +36,16 @@ check('under the limit is not flagged', under.over === 0 && under.yours === 2000
 const unknown = checkYear(1999, [{ name: 'One', yours: 50000, employer: 0 }]);
 check('a year without known limits is shown without a check', unknown.limit === null && unknown.over === 0 && unknown.plans[0].room === null, unknown);
 
+const mixed = checkYear(2026, [{ name: 'Old', yours: 22000, employer: 9000 }, { name: 'New', total: 5000 }]);
+check('a plan that did not say whose money it was counts toward "up to", not toward "over"', mixed.over === 0 && mixed.upTo === 2500 && mixed.unsplit === 5000 && mixed.plans[1].total === 5000 && !mixed.plans[1].split && mixed.plans[1].room === L.total - 5000, mixed);
+
+// ---- Fidelity: a plan that gives no figures falls back to this year's "Contributions" lines ----
+const tx = (acctNum, date, description, net) => ({ acctNum, txnNum: `${acctNum}${date}${net}`, description, amtDetail: { net }, dateDetail: { postedDate: Date.parse(`${date}T12:00:00Z`) / 1000 } });
+const activity = { url: 'https://digital.fidelity.com/ftgw/digital/activityapi/api/v1/transactions/history', body: { data: { transactions: [tx('22222', `${year}-10-15`, 'Contributions', 700), tx('22222', `${year}-11-15`, 'Contributions', 700), tx('22222', `${year - 1}-12-15`, 'Contributions', 700), tx('22222', `${year}-11-20`, 'Dividend received', 3)] } } };
+const quiet = fidelity.build([context, answer('11111', 'P1', 22000, 9000), activity]);
+const fell = Object.fromEntries(quiet.accounts.map((a) => [a.name, a.contributions]));
+check('without figures, a plan\'s contributions this year are its total, split unknown', same(fell['NEW JOB 401K'], [{ year, total: 1400 }]) && same(fell['OLD JOB 401K'], [{ year, yours: 22000, employer: 9000 }]) && fell.Individual === undefined, fell);
+
 // ---- storage ----
 saveSnapshot('demo', { date: `${year}-03-01`, accounts: [{ id: 'k1', name: 'Plan', type: 'retirement', balance: 100, contributions: [{ year, yours: 1000, employer: 500 }] }] });
 saveSnapshot('demo', { date: `${year}-06-01`, accounts: [{ id: 'k1', name: 'Plan', type: 'retirement', balance: 200, contributions: [{ year, yours: 3000, employer: 1500 }] }] });
@@ -43,7 +53,10 @@ const stored = getContributions();
 check('a later reading of the same year replaces the earlier one', stored.length === 1 && stored[0].year === year && same(stored[0].plans.map((p) => [p.yours, p.employer, p.as_of]), [[3000, 1500, `${year}-06-01`]]), stored);
 const warn = saveSnapshot('demo', { accounts: [{ id: 'k1', name: 'Plan', type: 'retirement', balance: 200, contributions: [{ year: 'soon', yours: 1 }, { year, yours: 'n/a' }] }] });
 check('unreadable figures are left out and said so, and what was stored stays', warn.length === 2 && getContributions()[0].plans[0].yours === 3000, [warn, getContributions()]);
-removeAccounts('demo', ['k1']);
+saveSnapshot('demo', { accounts: [{ id: 'k2', name: 'Other', type: 'retirement', balance: 5, contributions: [{ year, total: 700 }] }] });
+const k2 = getContributions()[0].plans.find((p) => p.name === 'Other');
+check('a total of unknown split is stored as such', k2.total === 700 && k2.yours === null && k2.employer === null, k2);
+removeAccounts('demo', ['k1', 'k2']);
 check('removing the account removes its figures', getContributions().length === 0, getContributions());
 
 console.log(bad ? `\n${bad} failed` : '\nAll passed');
