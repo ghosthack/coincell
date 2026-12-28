@@ -182,7 +182,7 @@ async function loadTransactions() {
 }
 
 async function load() {
-  const [overview, networth, holdings, cashflow, byType] = await Promise.all([api('/api/overview'), api('/api/networth'), api('/api/holdings'), api('/api/cashflow'), api('/api/networth-types')]);
+  const [overview, networth, holdings, cashflow, byType, contributions] = await Promise.all([api('/api/overview'), api('/api/networth'), api('/api/holdings'), api('/api/cashflow'), api('/api/networth-types'), api('/api/contributions')]);
   seriesByType = byType;
   const accounts = overview.accounts;
   accountsById = new Map(accounts.map((a) => [a.id, a]));
@@ -228,6 +228,8 @@ async function load() {
     { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
     { label: 'Balance', num: true, title: 'The percentage is the share of everything you own, or, for a debt, of everything you owe', get: (r) => withShare(money(r.balance), r.balance, r.balance >= 0 ? owned : owed) },
   ], accounts, 'No accounts yet.');
+
+  drawContributions(contributions);
 
   const due = accounts.filter((a) => a.due_amount > 0 && a.due_date).sort((x, y) => x.due_date.localeCompare(y.due_date));
   table($('payments'), [
@@ -275,6 +277,40 @@ async function load() {
   await loadTransactions();
   if (window.loadInsights) await window.loadInsights();
   return overview.sync;
+}
+
+// ---------- retirement contributions: what went into workplace plans, against the IRS limits ----------
+// The per-person limit covers what you put in yourself at every job that year; the per-plan one covers
+// everything going into one employer's plan. See src/contributions.js.
+let contribYear = null;
+function drawContributions(years) {
+  $('contrib-section').hidden = !years.length;
+  if (!years.length) return;
+  if (!years.some((y) => y.year === contribYear)) contribYear = years[0].year;
+  const y = years.find((x) => x.year === contribYear);
+  $('contrib-years').hidden = years.length < 2;
+  $('contrib-years').replaceChildren(...(years.length > 1 ? years : []).map((x) => {
+    const b = el('button', { 'data-year': x.year, 'aria-pressed': String(x.year === contribYear) }, String(x.year));
+    b.addEventListener('click', () => { contribYear = x.year; drawContributions(years); });
+    return b;
+  }));
+  const lim = y.limit;
+  table($('contributions'), [
+    { label: 'Institution', get: (r) => named(r.bank, r.bank_name), cls: 'muted' },
+    { label: 'Plan', get: (r) => r.name + (r.mask ? ` ••${r.mask}` : '') },
+    { label: 'You', num: true, title: lim ? `The percentage is the share of the ${money(lim.yours, { maximumFractionDigits: 0 })} you can put in yourself, across all jobs` : null, get: (r) => (lim ? withShare(money(r.yours), r.yours, lim.yours) : money(r.yours)) },
+    { label: 'Employer', num: true, get: (r) => money(r.employer) },
+    { label: 'Total', num: true, title: lim ? `The percentage is the share of the ${money(lim.total, { maximumFractionDigits: 0 })} that can go into one employer's plan` : null, get: (r) => (lim ? withShare(money(r.total), r.total, lim.total) : money(r.total)) },
+    { label: 'Room left in plan', num: true, title: 'Under the per-plan limit, for after-tax ("mega backdoor") money if the plan allows it', get: (r) => (r.room == null ? '–' : money(r.room)), cls: 'muted' },
+    { label: 'As of', get: (r) => fmtDate(r.as_of), cls: 'muted' },
+  ], y.plans, '');
+  $('contrib-alert').hidden = !y.over;
+  if (y.over) $('contrib-alert').replaceChildren(el('b', {}, '⚠ Possibly over the limit. '),
+    `You put in ${money(y.yours)} across ${y.plans.length} plan${y.plans.length === 1 ? '' : 's'} in ${y.year}, ${money(y.over)} more than the ${money(lim.yours, { maximumFractionDigits: 0 })} you can put in yourself, pre-tax and Roth together, across all jobs. `
+    + `If any of that is after-tax money it does not count, so check each plan's contributions by source. If it is over, ask the plan for an excess deferral refund before April 15, ${y.year + 1}; left in, it is taxed twice.`);
+  $('contrib-foot').textContent = lim
+    ? `${y.year}: you put in ${money(y.yours)} of the ${money(lim.yours, { maximumFractionDigits: 0 })} allowed per person (${y.over ? 'over' : `${money(lim.yours - y.yours)} left`}); employers put in ${money(y.employer)}. Each plan can take ${money(lim.total, { maximumFractionDigits: 0 })} in all. Figures are each plan's year-to-date total when last read; catch-up amounts for age 50+ are not counted.`
+    : `${y.year}: you put in ${money(y.yours)}; employers put in ${money(y.employer)}. The limits for ${y.year} are not in coincell yet.`;
 }
 
 // ---------- what you own, by kind ----------

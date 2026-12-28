@@ -87,6 +87,14 @@ function fromRows(feed) {
   }
   return out;
 }
+// A plan's year-to-date figures, [{ contribType: 'Your Contributions' | 'Employer Contributions', amt }],
+// as { yours, employer }. Null when neither kind is there, so an unknown answer is not read as zero.
+export function contributionSplit(list) {
+  if (!Array.isArray(list)) return null;
+  const sum = (re) => { const hits = list.filter((x) => re.test(x?.contribType ?? '') && typeof x.amt === 'number'); return hits.length ? hits.reduce((s, x) => s + x.amt, 0) : null; };
+  const yours = sum(/\b(your|employee|participant)\b/i), employer = sum(/\b(employer|company|match)/i);
+  return yours == null && employer == null ? null : { yours, employer };
+}
 const isoDate = (n) => today(new Date(n < 1e11 ? n * 1000 : n));   // seconds or milliseconds since 1970
 
 export default {
@@ -128,6 +136,16 @@ export default {
           }
           await sleep(350);
         }
+        // What went into each workplace plan this year, yours and the employer's: the figures a plan's
+        // own page shows, asked the way that page asks, one plan at a time.
+        const plans = person.assets.filter((x) => x.acctNum && x.acctType === 'WPS' && /defined contribution/i.test(x.acctSubType ?? '') && x.workplacePlanDetail?.clientId);
+        let contribs = 0;
+        for (const a of plans) {
+          const got = await post('/ftgw/digital/portfolio/api/GetDCContributions', { ...json, ...token }, { entityDetails: [{ entityId: a.acctNum, acctNum: a.acctNum, acctType: a.acctType, clientId: a.workplacePlanDetail.clientId }] });
+          if (got?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail?.length) contribs++;
+          await sleep(350);
+        }
+        detail.push(`contributions: ${contribs} of ${plans.length} workplace plans answered`);
         // Managed accounts have a chart and a positions list of their own.
         if (managedHeaders) {
           const headers = { ...json, ...token, 'fid-originating-app-id': managedHeaders['fid-originating-app-id'], 'fid-client-app-id': managedHeaders['fid-client-app-id'] };
@@ -226,6 +244,20 @@ export default {
       const last = a.history?.slice().sort((x, y) => x.date.localeCompare(y.date)).at(-1)?.balance;
       if (last != null && Math.abs(last - a.balance) > 0.3 * Math.max(Math.abs(last), Math.abs(a.balance), 1)) { delete a.history; histories--; }
     }
+    // This year's contributions per workplace plan. Each answer is for the one plan it was asked about;
+    // should one ever hold several, they are told apart by plan number.
+    const year = Number(today().slice(0, 4));
+    for (const c of captured) {
+      if (!/\/portfolio\/api\/GetDCContributions$/.test(c.url)) continue;
+      const list = c.body?.contribAcctDetail?.nbContribAcctDetails?.nbContribAcctDetail ?? [];
+      let asked; try { asked = JSON.parse(c.sent ?? '{}'); } catch { asked = {}; }
+      const one = asked.entityDetails?.length === 1 ? accounts.get(asked.entityDetails[0].acctNum) : null;
+      for (const item of list) {
+        const a = list.length === 1 && one ? one : [...accounts.values()].find((x) => item.nbAcctDetail?.planId && context.assets.find((y) => y.acctNum === x.id)?.workplacePlanDetail?.planId === item.nbAcctDetail.planId);
+        const split = contributionSplit(item.yearToDateContrib?.yearToDateContrib);
+        if (a && split) a.contributions = [{ year, ...split }];
+      }
+    }
     // Holdings, from three places in turn. An account keeps what the first place that knows it says.
     //   1. the rows behind the Positions table (ordinary brokerage accounts)
     //   2. a managed account's own positions list
@@ -265,7 +297,7 @@ export default {
     if (!out.length) throw new Error('Fidelity sent an account list, but none of the accounts carried a balance');
     // For the send record: one line per account saying what kind it is and what was found for it.
     const kinds = new Map(context.assets.map((x) => [x.acctNum, x]));
-    const detail = out.map((a, i) => { const x = kinds.get(a.id) ?? {}; return `account ${i + 1}: ${x.acctType} / ${x.acctSubType}${x.managedAcctDetail ? ' / managed' : ''}${x.workplacePlanDetail?.planId ? ' / workplace plan' : ''}, balance ${a.balance ? 'non-zero' : 'zero'}, ${a.holdings?.length ?? 0} holdings, ${a.transactions.length} transactions, ${a.history?.length ?? 0} past values`; });
+    const detail = out.map((a, i) => { const x = kinds.get(a.id) ?? {}; return `account ${i + 1}: ${x.acctType} / ${x.acctSubType}${x.managedAcctDetail ? ' / managed' : ''}${x.workplacePlanDetail?.planId ? ' / workplace plan' : ''}, balance ${a.balance ? 'non-zero' : 'zero'}, ${a.holdings?.length ?? 0} holdings, ${a.transactions.length} transactions, ${a.history?.length ?? 0} past values${a.contributions ? ', contributions this year' : ''}`; });
     const summaryPositions = captured.filter((c) => /\/portfolio\/api\/GetPositions$/.test(c.url));
     detail.push(`summary positions answers: ${summaryPositions.length}, accounts in them: ${summaryPositions.map((c) => (c.body?.position?.acctDetails?.acctDetail ?? []).length).join(',')}, of which known: ${summaryPositions.map((c) => (c.body?.position?.acctDetails?.acctDetail ?? []).filter((d) => accounts.has(d.acctNum)).length).join(',')}`);
     return { accounts: out, drop, detail, note: `${drop.length ? `${drop.length} linked outside accounts left out, ` : ''}${holdings} holdings, ${out.reduce((s, a) => s + a.transactions.length, 0)} transactions, past values for ${histories} accounts${skipped ? `, ${skipped} skipped for accounts without a balance` : ''}` };

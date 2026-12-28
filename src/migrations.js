@@ -68,6 +68,15 @@ export const MIGRATIONS = [
     for (const table of ['accounts', 'balances', 'holdings', 'transactions']) db.exec(`DROP TABLE ${table}; ALTER TABLE new_${table} RENAME TO ${table};`);
     db.exec('CREATE INDEX transactions_date ON transactions (date DESC)');
   },
+
+  // 3: what went into a workplace retirement plan in a calendar year, yours and the employer's, as the
+  // plan last reported it (a year-to-date figure, so the latest reading of a year replaces earlier ones).
+  (db) => {
+    db.exec(`CREATE TABLE contributions (
+      account_id TEXT NOT NULL, year INTEGER NOT NULL, yours_cents INTEGER, employer_cents INTEGER, as_of TEXT NOT NULL,
+      PRIMARY KEY (account_id, year)
+    ) STRICT`);
+  },
 ];
 
 const versionOf = (db) => db.prepare('PRAGMA user_version').get().user_version;

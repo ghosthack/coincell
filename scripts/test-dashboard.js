@@ -169,6 +169,18 @@ try {
   check('settings: says which coincell is running', said.startsWith(`coincell ${version}`) && /extension not connected$/.test(said) && await p.locator('#version').isVisible(), said);
   console.log(`     ${said}`);
   if (process.argv[2]) await p.screenshot({ path: process.argv[2] + '/settings.png' });
+  // Retirement contributions: hidden until a plan reports some; two jobs over the per-person limit are flagged.
+  check('contributions: no section before any plan reports', await p.locator('#contrib-section').isHidden());
+  const plans = (old, now) => fetch('http://localhost:4690/api/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-coincell': '1' }, body: JSON.stringify({ bank: 'meridian', snapshot: { accounts: [
+    { id: 'old', name: 'Old job 401(k)', type: 'retirement', balance: 40000, contributions: [{ year: 2026, yours: old, employer: old / 2 }] },
+    { id: 'new', name: 'New job 401(k)', type: 'retirement', balance: 5000, contributions: [{ year: 2026, yours: now, employer: 0 }] }] } }) });
+  await plans(20000, 3000); await p.evaluate(() => localStorage.setItem('figures', 'amounts')); await p.reload(); await p.locator('#contributions table').waitFor();
+  const quiet = await p.evaluate(() => [document.querySelectorAll('#contributions tbody tr').length, document.querySelector('#contrib-alert').hidden, document.querySelector('#contrib-foot').textContent]);
+  check('contributions: one row per plan, no alert under the limit', quiet[0] === 2 && quiet[1] && /\$23,000\.00 of the \$24,500 allowed per person \(\$1,500\.00 left\)/.test(quiet[2]), quiet);
+  await plans(22000, 5000); await p.reload(); await p.locator('#contributions table').waitFor();
+  const loud = await p.evaluate(() => [document.querySelector('#contrib-alert').hidden, document.querySelector('#contrib-alert').textContent]);
+  check('contributions: over the limit across two jobs says by how much, and what to do', !loud[0] && /\$2,500\.00 more than the \$24,500/.test(loud[1]) && /April 15, 2027/.test(loud[1]), loud);
+  if (process.argv[2]) await p.locator('#contrib-section').screenshot({ path: process.argv[2] + '/contributions.png' });
   check('no errors on the page', !errors.length, errors);
 } finally { await browser?.close(); server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(bad ? `${bad} check(s) failed` : 'All checks passed');

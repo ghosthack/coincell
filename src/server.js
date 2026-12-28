@@ -5,7 +5,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PUBLIC_DIR, DEMO, ROOT, dataPath } from './paths.js';
-import { getAccounts, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports, backUpToday, lastBackupDay } from './db.js';
+import { checkYear } from './contributions.js';
+import { getAccounts, getContributions, getNetWorth, getNetWorthByType, getHistoryNote, getHoldings, getTransactions, getCashflow, saveSnapshot, linkTransfers, removeAccounts, bankSummary, recordImport, getImports, backUpToday, lastBackupDay } from './db.js';
 import { poll, command, extension, active, progressBy, setProgress, nextRun, offerCode, takeCode, trace, tracing, fromOurExtension } from './bridge.js';
 import { compareWithLastTime } from './checks.js';
 import { saveFavicon, getFavicon, faviconVersions } from './favicons.js';
@@ -97,6 +98,10 @@ const server = http.createServer(async (req, res) => {
       case 'GET /api/networth': return json(res, 200, getNetWorth());
       case 'GET /api/networth-types': return json(res, 200, getNetWorthByType());
       case 'GET /api/holdings': return json(res, 200, getHoldings());
+      case 'GET /api/contributions': {
+        const names = Object.fromEntries(BANKS.map((b) => [b.id, b.name]));
+        return json(res, 200, getContributions().map(({ year, plans }) => checkYear(year, plans.map((p) => ({ ...p, bank_name: names[p.bank] ?? p.bank })))));
+      }
       case 'GET /api/cashflow': return json(res, 200, getCashflow());
       case 'GET /api/insights': return json(res, 200, getInsights());
       case 'GET /api/transactions':

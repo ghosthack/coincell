@@ -359,6 +359,10 @@ createSite({ port: 4704, name: 'Meridian Wealth', color: '#1d6b45', handler: (c)
   if (path.startsWith('/api/')) {
     if (!authed) return c.json({ message: 'Not signed in' }, 401);
     if (path === '/api/accounts') return c.json(Object.entries(accts).map(([id, a]) => ({ id, name: a.name, kind: a.kind, number: a.number, totalValue: a.total, cashBalance: a.cash })));
+    if (path === '/api/accounts/k401/contributions') {   // this year so far, in the shape Fidelity sends a plan's figures
+      const year = world.today.slice(0, 4), sum = (re) => Math.round(accts.k401.tx.filter((t) => t.date.startsWith(year) && re.test(t.desc)).reduce((s, t) => s + t.amount, 0) * 100) / 100;
+      return c.json({ year: Number(year), yearToDateContrib: [{ contribType: 'Your Contributions', amt: sum(/^Employee contribution/) }, { contribType: 'Employer Contributions', amt: sum(/^Employer match/) }] });
+    }
     const m = /^\/api\/accounts\/(brk|ira|k401)\/(positions|history|activity)$/.exec(path);
     if (!m) return c.json({ message: 'Not found' }, 404);
     const a = accts[m[1]];

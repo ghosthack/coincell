@@ -47,6 +47,7 @@ dashboard. The tests below drive a browser of their own: run `npx playwright ins
 - `npm run demo:test-target`: the same for the Target card's answers.
 - `npm run demo:test-paypal`: the same for the answers about PayPal's card.
 - `npm run demo:test-trump`: the same for a child's Trump Account (Robinhood's answers).
+- `npm run demo:test-contributions`: 401(k) contributions as Fidelity reports them, and the check against the IRS limits (per person across jobs, and per plan).
 - `npm run demo:test-coinbase`: check that Coinbase is read with a view-only key, and that any other key is refused.
 - `npm run demo:test-etoro`: check that eToro is read with its pair of keys, and adds up the way eToro does.
 - `npm run demo:test-venmo`: check how Venmo's monthly files are turned into an account.
